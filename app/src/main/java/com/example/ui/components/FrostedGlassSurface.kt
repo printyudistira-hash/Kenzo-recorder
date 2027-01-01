@@ -56,28 +56,27 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.CaptureOrientation
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElectricCyanGlow
-import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.SteelMuted
 import com.example.ui.theme.TungstenWhite
 import java.util.function.Consumer
 import kotlin.random.Random
 
 /**
- * Cached tiny micro-frost grain texture (96x96) giving the charcoal popup surface
- * a realistic sandblasted frosted-glass finish with zero per-frame allocation cost.
+ * Cached micro-frost texture (128x128) delivering realistic etched frosted glass
+ * grain with zero per-frame allocation cost.
  */
 @Volatile
 private var cachedFrostBrush: ShaderBrush? = null
 
 private fun getFrostNoiseBrush(): ShaderBrush {
     cachedFrostBrush?.let { return it }
-    val size = 96
+    val size = 128
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val rng = Random(4207)
+    val rng = Random(8403)
     val pixels = IntArray(size * size)
     for (i in pixels.indices) {
-        val luminance = rng.nextInt(185, 255)
-        val alpha = rng.nextInt(6, 20)
+        val luminance = rng.nextInt(195, 255)
+        val alpha = rng.nextInt(4, 15)
         pixels[i] = (alpha shl 24) or (luminance shl 16) or (luminance shl 8) or luminance
     }
     bmp.setPixels(pixels, 0, size, 0, 0, size, size)
@@ -87,8 +86,7 @@ private fun getFrostNoiseBrush(): ShaderBrush {
 }
 
 /**
- * Tracks whether Android 12+ real cross-window background blur is currently enabled
- * on this device (respecting OEM support & battery-saver toggle in real time).
+ * Tracks whether Android 12+ real cross-window background blur is currently active.
  */
 @Composable
 fun rememberCrossWindowBlurEnabled(): Boolean {
@@ -124,120 +122,198 @@ fun rememberCrossWindowBlurEnabled(): Boolean {
 }
 
 /**
- * Layered dark charcoal frosted-glass container matching the reference popups:
- * - Translucent charcoal base calibrated for real OS blur-behind (or deeper frosted fallback)
- * - Sandblasted micro-frost grain texture (never blurs text/icons)
- * - Diagonal specular sheen & top rim reflection
- * - Multi-pass glowing neon cyan border (#00D5E8)
- *
- * Text and icons rendered inside `content` stay 100% crisp and unblurred.
+ * Reference-faithful dark bluish-slate frosted glass container matching both
+ * attached reference images:
+ * - Translucent deep slate-blue/charcoal glass (so blurred wallpaper glows warmly behind)
+ * - Soft luminous cyan outer bloom hugging the rounded border (multi-pass, never clipped harshly)
+ * - Subtle diagonal skylight reflection + etched frost grain texture
+ * - Razor-sharp unblurred inner text & icons
  */
 @Composable
 fun FrostedGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 28.dp,
     osBlurActive: Boolean = false,
     useTranslucentGlass: Boolean = true,
-    accentGlowCenter: Offset = Offset(0.25f, 0.05f),
-    accentGlowAlpha: Float = 0.16f,
+    isPopup2Style: Boolean = false,
+    accentGlowCenter: Offset = Offset(0.20f, 0.04f),
+    accentGlowAlpha: Float = 0.22f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val frostNoise = remember { getFrostNoiseBrush() }
 
-    // Calibrated charcoal glass density:
-    // - When Android 12+ real cross-window blur is active behind the card, use a balanced
-    //   charcoal frost tint so the blurred wallpaper glows softly through.
-    // - When real OS blur is unavailable/disabled (older devices, emulators, battery saver),
-    //   use a denser frosted charcoal layer so it reads as frosted glass rather than clear tint.
-    val charcoalBase = when {
+    val glassBase = when {
         !useTranslucentGlass -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xF51E242B),
-                Color(0xF514181E),
-                Color(0xF5101418)
+                Color(0xF01C2836),
+                Color(0xF2121A24),
+                Color(0xF50E151E)
             )
         )
-        osBlurActive -> Brush.verticalGradient(
+        isPopup2Style -> {
+            // Popup 2 Reference: rich deep translucent teal-black glass
+            val aTop = if (osBlurActive) 0x7A else 0xB8
+            val aMid = if (osBlurActive) 0x82 else 0xBD
+            val aBot = if (osBlurActive) 0x90 else 0xC4
+            Brush.linearGradient(
+                colors = listOf(
+                    Color((aTop shl 24) or 0x162936),
+                    Color((aMid shl 24) or 0x0D1924),
+                    Color((aBot shl 24) or 0x0B1E29)
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(900f, 700f)
+            )
+        }
+        else -> {
+            // Popup 1 Reference: cool bluish-slate frosted glass so blurred icons glow gently behind
+            val aTop = if (osBlurActive) 0x6E else 0xB0
+            val aMid = if (osBlurActive) 0x73 else 0xB6
+            val aBot = if (osBlurActive) 0x7C else 0xBF
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color((aTop shl 24) or 0x223244),
+                    Color((aMid shl 24) or 0x162230),
+                    Color((aBot shl 24) or 0x111B26)
+                )
+            )
+        }
+    }
+
+    val perimeterBorder = if (isPopup2Style) {
+        // Popup 2: brightest neon cyan at top-left & bottom-right corners
+        Brush.linearGradient(
             colors = listOf(
-                Color(0xA6202830),
-                Color(0x9614191F),
-                Color(0xAB10151B)
+                Color(0xFF7AFBFF),
+                ElectricCyan.copy(alpha = 0.55f),
+                Color(0xFF53A8BA).copy(alpha = 0.45f),
+                ElectricCyanGlow.copy(alpha = 0.98f),
+                Color(0xFF78FDFF)
             )
         )
-        else -> Brush.verticalGradient(
+    } else {
+        // Popup 1: crisp luminous ice-cyan perimeter glow
+        Brush.verticalGradient(
             colors = listOf(
-                Color(0xD6212931),
-                Color(0xCF151A20),
-                Color(0xD910151B)
+                Color(0xCC6CEBFF),
+                ElectricCyan.copy(alpha = 0.62f),
+                Color(0xCC5CEAFF)
             )
         )
     }
 
     Box(
         modifier = modifier
+            .padding(6.dp) // Reserves room inside WindowManager bounds for soft outer cyan bloom
             .drawBehind {
-                // Soft outer neon cyan aura drawn cleanly inside padding so WindowManager never clips hard edges
                 val cr = cornerRadius.toPx()
+                // Multi-pass soft neon cyan bloom halo around the rounded glass card
                 drawRoundRect(
-                    color = ElectricCyan.copy(alpha = 0.14f),
-                    topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
-                    size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
-                    cornerRadius = CornerRadius(cr + 3.dp.toPx(), cr + 3.dp.toPx()),
-                    style = Stroke(width = 6.dp.toPx())
+                    color = ElectricCyan.copy(alpha = if (isPopup2Style) 0.22f else 0.16f),
+                    topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
+                    size = Size(size.width + 8.dp.toPx(), size.height + 8.dp.toPx()),
+                    cornerRadius = CornerRadius(cr + 4.dp.toPx(), cr + 4.dp.toPx()),
+                    style = Stroke(width = 9.dp.toPx())
                 )
                 drawRoundRect(
-                    color = ElectricCyanGlow.copy(alpha = 0.22f),
-                    topLeft = Offset(-1.dp.toPx(), -1.dp.toPx()),
-                    size = Size(size.width + 2.dp.toPx(), size.height + 2.dp.toPx()),
-                    cornerRadius = CornerRadius(cr + 1.dp.toPx(), cr + 1.dp.toPx()),
-                    style = Stroke(width = 2.5.dp.toPx())
+                    color = ElectricCyanGlow.copy(alpha = if (isPopup2Style) 0.34f else 0.26f),
+                    topLeft = Offset(-1.5.dp.toPx(), -1.5.dp.toPx()),
+                    size = Size(size.width + 3.dp.toPx(), size.height + 3.dp.toPx()),
+                    cornerRadius = CornerRadius(cr + 1.5.dp.toPx(), cr + 1.5.dp.toPx()),
+                    style = Stroke(width = 3.6.dp.toPx())
                 )
+                if (isPopup2Style) {
+                    // Extra bottom-right cyan flare halo behind Buka Galeri button
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(ElectricCyanGlow.copy(alpha = 0.34f), Color.Transparent),
+                            center = Offset(size.width * 0.80f, size.height * 0.90f),
+                            radius = size.width * 0.42f
+                        )
+                    )
+                    // Extra top-left cyan edge sheen
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0x4580FFFF), Color.Transparent),
+                            center = Offset(size.width * 0.08f, size.height * 0.06f),
+                            radius = size.width * 0.38f
+                        )
+                    )
+                }
             }
             .clip(shape)
-            .background(charcoalBase)
+            .background(glassBase)
     ) {
-        // Frost grain texture + glass specular sheen + soft cyan interior edge aura
+        // Glass interior layer: micro-frost texture + specular highlights + atmospheric cyan bloom
         Canvas(modifier = Modifier.matchParentSize()) {
-            // Subtle sandblasted frosted glass texture
             drawRect(brush = frostNoise)
 
-            // Diagonal upper-left frosted specular glass reflection
+            // Diagonal skylight sheen across glass pane
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.11f),
-                        Color.White.copy(alpha = 0.03f),
+                        Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.04f),
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.04f)
+                        ElectricCyan.copy(alpha = 0.07f)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height)
                 )
             )
 
-            // Soft cyan atmospheric scatter
+            // Soft cyan atmospheric scatter inside card
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(ElectricCyan.copy(alpha = accentGlowAlpha), Color.Transparent),
                     center = Offset(size.width * accentGlowCenter.x, size.height * accentGlowCenter.y),
-                    radius = size.width * 0.78f
+                    radius = size.width * 0.72f
                 )
             )
 
-            // Inner white top glass bevel highlight
+            if (isPopup2Style) {
+                // Iconic diagonal light flare streak behind the checkmark circle (Reference 2)
+                drawLine(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0x3D6CF6FF),
+                            Color(0x146CF6FF),
+                            Color.Transparent
+                        ),
+                        start = Offset(size.width * 0.42f, size.height * 0.28f),
+                        end = Offset(size.width * 0.78f, size.height * 0.02f)
+                    ),
+                    start = Offset(size.width * 0.42f, size.height * 0.28f),
+                    end = Offset(size.width * 0.78f, size.height * 0.02f),
+                    strokeWidth = 22.dp.toPx()
+                )
+                // Inner bottom-right glow reflecting Buka Galeri cyan pill
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ElectricCyan.copy(alpha = 0.26f), Color.Transparent),
+                        center = Offset(size.width * 0.80f, size.height * 0.88f),
+                        radius = size.width * 0.45f
+                    )
+                )
+            }
+
+            // Inner white top glass edge reflection
+            val cr = cornerRadius.toPx() - 1.dp.toPx()
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.30f),
+                        Color.White.copy(alpha = 0.05f),
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = size.height * 0.26f
+                    endY = size.height * 0.25f
                 ),
                 topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
                 size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-                cornerRadius = CornerRadius(cornerRadius.toPx() - 1.dp.toPx(), cornerRadius.toPx() - 1.dp.toPx()),
+                cornerRadius = CornerRadius(cr, cr),
                 style = Stroke(width = 1.dp.toPx())
             )
         }
@@ -245,19 +321,13 @@ fun FrostedGlassCard(
         // Sharp unblurred foreground content
         content()
 
-        // Crisp luminous cyan perimeter border on top of card edge
+        // Crisp luminous cyan border
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .border(
-                    width = 1.5.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            ElectricCyanGlow.copy(alpha = 0.92f),
-                            ElectricCyan.copy(alpha = 0.48f),
-                            ElectricCyanGlow.copy(alpha = 0.88f)
-                        )
-                    ),
+                    width = if (isPopup2Style) 1.7.dp else 1.5.dp,
+                    brush = perimeterBorder,
                     shape = shape
                 )
         )
@@ -265,8 +335,8 @@ fun FrostedGlassCard(
 }
 
 /**
- * Compact frosted glass orientation selector (Auto / Potret / Landscape)
- * designed to blend seamlessly into Popup 1 and StudioScreen.
+ * Sleek compact frosted glass orientation selector (Auto / Potret / Landscape)
+ * styled with the exact frosted slate-grey capsule aesthetic of Reference 1.
  */
 @Composable
 fun OrientationModeSelector(
@@ -280,11 +350,11 @@ fun OrientationModeSelector(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x36FFFFFF))
-            .border(0.9.dp, GlassBorderSubtle, RoundedCornerShape(16.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x474E6478))
+            .border(0.9.dp, Color(0x36FFFFFF), RoundedCornerShape(50))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OrientationPillItem(
@@ -336,17 +406,17 @@ private fun OrientationPillItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .height(40.dp)
+            .height(38.dp)
             .clip(shape)
             .background(
                 if (selected) {
                     Brush.horizontalGradient(
                         colors = listOf(
-                            ElectricCyan.copy(alpha = 0.28f),
-                            ElectricCyan.copy(alpha = 0.16f)
+                            Color(0x8813A4BD),
+                            Color(0x700F6175)
                         )
                     )
                 } else {
@@ -354,8 +424,8 @@ private fun OrientationPillItem(
                 }
             )
             .border(
-                width = if (selected) 1.2.dp else 0.dp,
-                color = if (selected) ElectricCyan else Color.Transparent,
+                width = if (selected) 1.3.dp else 0.dp,
+                color = if (selected) ElectricCyanGlow else Color.Transparent,
                 shape = shape
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -367,12 +437,12 @@ private fun OrientationPillItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) ElectricCyanGlow else SteelMuted,
-            modifier = Modifier.size(16.dp)
+            tint = if (selected) Color(0xFF7AFBFF) else SteelMuted,
+            modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
-            color = if (selected) TungstenWhite else SteelMuted,
+            color = if (selected) TungstenWhite else Color(0xFFD6E2EE),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
@@ -19,8 +20,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -82,7 +81,9 @@ import com.example.recorder.RecordingPhase
 import com.example.ui.MainViewModel
 import com.example.ui.PendingProjection
 import com.example.ui.components.FuturisticSplashScreen
+import com.example.ui.components.PermissionsOnboardingDialog
 import com.example.ui.components.PostRecordGlassPopup
+import com.example.ui.components.checkAppPermissionsStatus
 import com.example.ui.components.rememberCrossWindowBlurEnabled
 import com.example.ui.screens.PreSaveEditScreen
 import com.example.ui.screens.RecordingsScreen
@@ -217,7 +218,33 @@ private fun RekamLayarRoot(
         playRecordingRequest != null
     var showSplash by rememberSaveable { mutableStateOf(!launchedFromDeepLink) }
     var studioEntranceReady by rememberSaveable { mutableStateOf(launchedFromDeepLink) }
+    var showPermissionsDialog by rememberSaveable { mutableStateOf(false) }
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
     val osBlurActive = rememberCrossWindowBlurEnabled()
+    val prefs = remember(context) {
+        context.getSharedPreferences("kenzo_prefs", Context.MODE_PRIVATE)
+    }
+    val permissionsStatus = remember(context, permissionRefreshTick) {
+        checkAppPermissionsStatus(context)
+    }
+
+    LaunchedEffect(showSplash, launchedFromDeepLink) {
+        if (!showSplash && !launchedFromDeepLink) {
+            val alreadyPrompted = prefs.getBoolean("permissions_prompted_v1", false)
+            val currentStatus = checkAppPermissionsStatus(context)
+            permissionRefreshTick += 1
+            if (!alreadyPrompted && !currentStatus.allGranted) {
+                showPermissionsDialog = true
+            }
+        }
+    }
+
+    LaunchedEffect(permissionsStatus.allGranted, showPermissionsDialog) {
+        if (showPermissionsDialog && permissionsStatus.allGranted) {
+            prefs.edit().putBoolean("permissions_prompted_v1", true).apply()
+            showPermissionsDialog = false
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -273,6 +300,7 @@ private fun RekamLayarRoot(
                     viewModel.setMainActivityVisible(true)
                     viewModel.refreshLibraryAndStorage()
                     viewModel.syncFloatingBubbleState()
+                    permissionRefreshTick += 1
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.setMainActivityVisible(false)
@@ -382,21 +410,48 @@ private fun RekamLayarRoot(
     }
 
     var pendingOpenPopupAfterOverlay by remember { mutableStateOf(false) }
+    var pendingOnboardingOverlayAfterRuntime by remember { mutableStateOf(false) }
 
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
+        permissionRefreshTick += 1
         if (FloatingBubbleService.canDrawOverlays(context)) {
             if (pendingOpenPopupAfterOverlay) {
                 pendingOpenPopupAfterOverlay = false
                 FloatingBubbleService.showPreRecordPopup(context)
-            } else {
+            } else if (!showPermissionsDialog) {
                 viewModel.setFloatingBubbleEnabled(true)
             }
         } else {
             pendingOpenPopupAfterOverlay = false
-            viewModel.setFloatingBubbleEnabled(false)
+            if (!showPermissionsDialog) {
+                viewModel.setFloatingBubbleEnabled(false)
+            }
             viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
+        }
+    }
+
+    fun launchOverlayPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        )
+        try {
+            overlayPermissionLauncher.launch(intent)
+        } catch (_: Exception) {
+            pendingOpenPopupAfterOverlay = false
+        }
+    }
+
+    val onboardingPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permissionRefreshTick += 1
+        val followWithOverlay = pendingOnboardingOverlayAfterRuntime
+        pendingOnboardingOverlayAfterRuntime = false
+        if (followWithOverlay && !FloatingBubbleService.canDrawOverlays(context)) {
+            launchOverlayPermissionSettings()
         }
     }
 
@@ -406,17 +461,7 @@ private fun RekamLayarRoot(
         } else {
             pendingOpenPopupAfterOverlay = true
             viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-                try {
-                    overlayPermissionLauncher.launch(intent)
-                } catch (_: Exception) {
-                    pendingOpenPopupAfterOverlay = false
-                }
-            }
+            launchOverlayPermissionSettings()
         }
     }
 
@@ -430,19 +475,7 @@ private fun RekamLayarRoot(
         } else {
             pendingOpenPopupAfterOverlay = false
             viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-                try {
-                    overlayPermissionLauncher.launch(intent)
-                } catch (_: Exception) {
-                    viewModel.setFloatingBubbleEnabled(false)
-                }
-            } else {
-                viewModel.setFloatingBubbleEnabled(true)
-            }
+            launchOverlayPermissionSettings()
         }
     }
 
@@ -698,11 +731,6 @@ private fun RekamLayarRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = viewModel::clearLastSavedRecording
-                )
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -720,7 +748,7 @@ private fun RekamLayarRoot(
                     viewModel.openEditorForRecording(savedPopup)
                 },
                 onShare = {
-                    viewModel.clearLastSavedRecording()
+                    // Keep Popup 2 open until user taps X
                     shareRecording(savedPopup)
                 },
                 onOpenGallery = {
@@ -730,6 +758,47 @@ private fun RekamLayarRoot(
                 onDismiss = viewModel::clearLastSavedRecording
             )
         }
+    }
+
+    // First-launch all-permissions modal shown right after splash finishes
+    if (showPermissionsDialog && !showSplash) {
+        PermissionsOnboardingDialog(
+            status = permissionsStatus,
+            osBlurActive = osBlurActive,
+            onGrantAll = {
+                val missingRuntime = permissionsStatus.missingRuntimePermissions
+                if (missingRuntime.isNotEmpty()) {
+                    pendingOnboardingOverlayAfterRuntime = !permissionsStatus.overlayGranted
+                    onboardingPermissionsLauncher.launch(missingRuntime.toTypedArray())
+                } else if (!permissionsStatus.overlayGranted) {
+                    launchOverlayPermissionSettings()
+                } else {
+                    prefs.edit().putBoolean("permissions_prompted_v1", true).apply()
+                    showPermissionsDialog = false
+                }
+            },
+            onGrantMic = {
+                pendingOnboardingOverlayAfterRuntime = false
+                onboardingPermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            },
+            onGrantCamera = {
+                pendingOnboardingOverlayAfterRuntime = false
+                onboardingPermissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+            },
+            onGrantNotifications = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pendingOnboardingOverlayAfterRuntime = false
+                    onboardingPermissionsLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
+            },
+            onGrantOverlay = {
+                launchOverlayPermissionSettings()
+            },
+            onSkip = {
+                prefs.edit().putBoolean("permissions_prompted_v1", true).apply()
+                showPermissionsDialog = false
+            }
+        )
     }
 
     // Non-blocking futuristic startup splash animation (auto-skipped for shortcuts/deep-links; tap to skip)

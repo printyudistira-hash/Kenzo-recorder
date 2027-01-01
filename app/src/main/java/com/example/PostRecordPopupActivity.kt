@@ -11,8 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -108,11 +106,6 @@ class PostRecordPopupActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.25f))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = ::dismissAndFinish
-                            )
                             .padding(horizontal = 18.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -123,7 +116,7 @@ class PostRecordPopupActivity : ComponentActivity() {
                             osBlurActive = osBlurActive,
                             onPlay = { openMainAndFinish(playRecordingId = current.id) },
                             onEdit = { openMainAndFinish(editRecordingId = current.id) },
-                            onShare = { shareAndFinish(current) },
+                            onShare = { shareRecording(current, closeAfter = false) },
                             onOpenGallery = { openMainTabAndFinish("recordings") },
                             onDismiss = ::dismissAndFinish
                         )
@@ -133,7 +126,9 @@ class PostRecordPopupActivity : ComponentActivity() {
         }
     }
 
-    private fun shareAndFinish(item: RecordingEntity) {
+    private fun shareAndFinish(item: RecordingEntity) = shareRecording(item, closeAfter = true)
+
+    private fun shareRecording(item: RecordingEntity, closeAfter: Boolean) {
         lifecycleScope.launch {
             val shareUri = appContainer().recordingsRepository.getShareUri(item)
             if (shareUri != null) {
@@ -151,7 +146,9 @@ class PostRecordPopupActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this@PostRecordPopupActivity, getString(R.string.msg_file_missing), Toast.LENGTH_SHORT).show()
             }
-            finishSilently()
+            if (closeAfter) {
+                finishSilently()
+            }
         }
     }
 

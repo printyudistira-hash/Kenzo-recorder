@@ -92,7 +92,8 @@ class FloatingBubbleService : Service() {
     private var isBubbleAttached = false
     private var isBubbleOnRight = true
 
-    // Compose glass popup overlay
+    // Compose glass popup overlay wrapped in raw-coordinate drag container
+    private var popupWrapperView: DraggableOverlayLayout? = null
     private var popupComposeView: ComposeView? = null
     private var popupLifecycleOwner: OverlayLifecycleOwner? = null
     private var popupParams: WindowManager.LayoutParams? = null
@@ -142,7 +143,7 @@ class FloatingBubbleService : Service() {
                 }
                 startForegroundCompat()
                 showPreRecordOverlay()
-                return START_NOT_STICKY
+                return START_STICKY
             }
             ACTION_SHOW_POST_RECORD -> {
                 if (!canDrawOverlays(this)) {
@@ -159,9 +160,9 @@ class FloatingBubbleService : Service() {
                         maybeStopIfIdleAndBubbleOff()
                     }
                 }
-                return START_NOT_STICKY
+                return START_STICKY
             }
-            ACTION_SHOW, null -> {
+            ACTION_SHOW -> {
                 if (!canDrawOverlays(this)) {
                     scope.launch {
                         appContainer().settingsRepository.setFloatingBubbleEnabled(false)
@@ -177,6 +178,26 @@ class FloatingBubbleService : Service() {
                 ) {
                     showBubbleOverlay()
                 }
+                return START_STICKY
+            }
+            null -> {
+                if (!canDrawOverlays(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                if (overlayMode == OverlayMode.PRE_RECORD || overlayMode == OverlayMode.POST_RECORD) {
+                    startForegroundCompat()
+                    return START_STICKY
+                }
+                if (bubbleEnabled) {
+                    startForegroundCompat()
+                    if (activePhase == RecordingPhase.IDLE) {
+                        showBubbleOverlay()
+                    }
+                    return START_STICKY
+                }
+                stopSelf()
+                return START_NOT_STICKY
             }
         }
         return START_NOT_STICKY
@@ -292,7 +313,8 @@ class FloatingBubbleService : Service() {
         }
 
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (supportsBlur) {
             flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
         }
@@ -305,8 +327,8 @@ class FloatingBubbleService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = ((screen.first - targetWidth) / 2).coerceAtLeast(dp(12))
-            y = (screen.second * if (isPostRecord) 0.24f else 0.17f).toInt().coerceAtLeast(dp(44))
+            x = ((screen.first - targetWidth) / 2).coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
+            y = (screen.second * if (isPostRecord) 0.24f else 0.16f).toInt().coerceAtLeast(0)
             dimAmount = 0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsBlur) {
                 blurBehindRadius = dp(32)
@@ -338,7 +360,6 @@ class FloatingBubbleService : Service() {
                             visible = visible,
                             useTranslucentGlass = true,
                             osBlurActive = osBlurActive,
-                            onDrag = ::dragPopupBy,
                             onSelectMode = { mode ->
                                 scope.launch {
                                     appContainer().settingsRepository.setRecordingMode(mode)
@@ -412,27 +433,27 @@ class FloatingBubbleService : Service() {
                                 visible = visible,
                                 useTranslucentGlass = true,
                                 osBlurActive = osBlurActive,
-                                onDrag = ::dragPopupBy,
                                 onPlay = {
                                     dismissPopupWithAnimation {
+                                        appContainer().sessionStateHolder.setLastSavedRecording(null)
                                         openMainWithAction(playRecordingId = currentEntity.id)
                                         afterPopupDismissed()
                                     }
                                 },
                                 onEdit = {
                                     dismissPopupWithAnimation {
+                                        appContainer().sessionStateHolder.setLastSavedRecording(null)
                                         openMainWithAction(editRecordingId = currentEntity.id)
                                         afterPopupDismissed()
                                     }
                                 },
                                 onShare = {
-                                    dismissPopupWithAnimation {
-                                        shareRecording(currentEntity)
-                                        afterPopupDismissed()
-                                    }
+                                    // Keep Popup 2 pinned until user explicitly closes with X
+                                    shareRecording(currentEntity)
                                 },
                                 onOpenGallery = {
                                     dismissPopupWithAnimation {
+                                        appContainer().sessionStateHolder.setLastSavedRecording(null)
                                         openMainTab("recordings")
                                         afterPopupDismissed()
                                     }
@@ -450,11 +471,29 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        val wrapper = DraggableOverlayLayout(
+            context = this,
+            onDragMove = ::updatePopupPosition,
+            getCurrentWindowPos = {
+                val p = popupParams
+                if (p != null) p.x to p.y else 0 to 0
+            }
+        ).apply {
+            addView(
+                composeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         popupComposeView = composeView
+        popupWrapperView = wrapper
         popupVisibleState.value = false
 
         try {
-            windowManager.addView(composeView, params)
+            windowManager.addView(wrapper, params)
             isPopupAttached = true
             mainHandler.post { popupVisibleState.value = true }
         } catch (_: Exception) {
@@ -462,20 +501,22 @@ class FloatingBubbleService : Service() {
             popupLifecycleOwner?.onDestroy()
             popupLifecycleOwner = null
             popupComposeView = null
+            popupWrapperView = null
         }
     }
 
-    private fun dragPopupBy(dx: Float, dy: Float) {
+    private fun updatePopupPosition(newX: Int, newY: Int) {
         val params = popupParams ?: return
-        val view = popupComposeView ?: return
+        val wrapper = popupWrapperView ?: return
         if (!isPopupAttached) return
         val screen = getUsableScreenSize()
-        val w = view.width.takeIf { it > 0 } ?: params.width
-        val h = view.height.takeIf { it > 0 } ?: dp(260)
-        params.x = (params.x + dx.toInt()).coerceIn(dp(6), (screen.first - w - dp(6)).coerceAtLeast(dp(6)))
-        params.y = (params.y + dy.toInt()).coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
+        val w = wrapper.width.takeIf { it > 0 } ?: params.width
+        val h = wrapper.height.takeIf { it > 0 } ?: dp(260)
+        // Allow dragging smoothly to ALL 4 sides & corners while keeping window reachable
+        params.x = newX.coerceIn(0, (screen.first - w).coerceAtLeast(0))
+        params.y = newY.coerceIn(0, (screen.second - h).coerceAtLeast(0))
         try {
-            windowManager.updateViewLayout(view, params)
+            windowManager.updateViewLayout(wrapper, params)
         } catch (_: Exception) {
         }
     }
@@ -693,18 +734,19 @@ class FloatingBubbleService : Service() {
 
     private fun detachPopupImmediate() {
         popupVisibleState.value = false
-        val view = popupComposeView
-        if (view != null && isPopupAttached) {
+        val wrapper = popupWrapperView
+        if (wrapper != null && isPopupAttached) {
             try {
-                windowManager.removeViewImmediate(view)
+                windowManager.removeViewImmediate(wrapper)
             } catch (_: Exception) {
                 try {
-                    windowManager.removeView(view)
+                    windowManager.removeView(wrapper)
                 } catch (_: Exception) {
                 }
             }
         }
         isPopupAttached = false
+        popupWrapperView = null
         popupComposeView = null
         popupLifecycleOwner?.onDestroy()
         popupLifecycleOwner = null
@@ -836,15 +878,15 @@ class FloatingBubbleService : Service() {
             }
         }
         popupParams?.let { params ->
-            val view = popupComposeView
-            if (isPopupAttached && view != null) {
-                val targetWidth = (screen.first - dp(28)).coerceIn(dp(296), dp(380))
+            val wrapper = popupWrapperView
+            if (isPopupAttached && wrapper != null) {
+                val targetWidth = (screen.first - dp(24)).coerceIn(dp(304), dp(388))
                 params.width = targetWidth
-                params.x = params.x.coerceIn(dp(6), (screen.first - targetWidth - dp(6)).coerceAtLeast(dp(6)))
-                val h = view.height.takeIf { it > 0 } ?: dp(260)
-                params.y = params.y.coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
+                params.x = params.x.coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
+                val h = wrapper.height.takeIf { it > 0 } ?: dp(260)
+                params.y = params.y.coerceIn(0, (screen.second - h).coerceAtLeast(0))
                 try {
-                    windowManager.updateViewLayout(view, params)
+                    windowManager.updateViewLayout(wrapper, params)
                 } catch (_: Exception) {
                 }
             }

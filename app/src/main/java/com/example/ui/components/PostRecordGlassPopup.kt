@@ -17,13 +17,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,8 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -69,7 +68,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -83,9 +81,6 @@ import com.example.R
 import com.example.data.local.RecordingEntity
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElectricCyanGlow
-import com.example.ui.theme.GlassBorderSubtle
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.SteelMuted
 import com.example.ui.theme.TungstenWhite
 import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
@@ -94,12 +89,13 @@ import java.io.File
 
 /**
  * Glassmorphism Popup 2 (Post-recording Completion Popup).
- * Strictly follows Reference Image 2:
+ * Faithfully matches Reference Image 2:
  * - NO app logo, NO "Screen Recorder" text, NO unnecessary header.
+ * - Glowing cyan perimeter brightest at top-left & bottom-right corners + diagonal flare streak.
  * - Close X at top-right, animated glowing cyan checkmark circle at center.
  * - Title "Rekaman Selesai!", subtitle "Video tersimpan di galeri".
  * - Horizontal video card with real thumbnail + Play icon, real name, duration, and file size.
- * - 3 equal glass buttons: Edit, Bagikan, Buka Galeri (brightest cyan highlight).
+ * - 3 equal glass buttons: Edit, Bagikan, Buka Galeri (brightest glowing electric cyan pill).
  */
 @Composable
 fun PostRecordGlassPopup(
@@ -107,7 +103,6 @@ fun PostRecordGlassPopup(
     visible: Boolean,
     useTranslucentGlass: Boolean = true,
     osBlurActive: Boolean = false,
-    onDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
     onPlay: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
@@ -186,20 +181,15 @@ fun PostRecordGlassPopup(
         modifier = modifier
     ) {
         FrostedGlassCard(
-            cornerRadius = 26.dp,
+            cornerRadius = 28.dp,
             osBlurActive = osBlurActive,
             useTranslucentGlass = useTranslucentGlass,
+            isPopup2Style = true,
             accentGlowCenter = Offset(0.50f, 0.22f),
-            accentGlowAlpha = 0.18f,
+            accentGlowAlpha = 0.26f,
             modifier = Modifier
-                .widthIn(min = 296.dp, max = 380.dp)
+                .widthIn(min = 296.dp, max = 384.dp)
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        onDrag(dragAmount.x, dragAmount.y)
-                    }
-                }
                 .testTag("glass_popup_post_record")
         ) {
             // Top-right close X button (no header/logo/title!)
@@ -221,10 +211,10 @@ fun PostRecordGlassPopup(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0x33FFFFFF))
-                        .border(0.9.dp, Color(0x40FFFFFF), CircleShape),
+                        .background(Color(0x4D344C60))
+                        .border(1.dp, Color(0x52FFFFFF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -239,30 +229,33 @@ fun PostRecordGlassPopup(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 18.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Animated glowing cyan checkmark circle
+                // Animated glowing cyan checkmark circle with halo bloom (Reference 2)
                 Box(
-                    modifier = Modifier.size((78f * ringScale.value).dp),
+                    modifier = Modifier.size((84f * ringScale.value).dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val radius = size.minDimension / 2f
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(ElectricCyan.copy(alpha = 0.28f), Color.Transparent)
+                                colors = listOf(Color(0x5900E5FF), Color.Transparent)
                             ),
-                            radius = radius * 1.25f
+                            radius = radius * 1.45f
                         )
                         drawCircle(
-                            color = ElectricCyanGlow,
+                            color = Color(0x660E2E3C),
+                            radius = radius - 3.dp.toPx()
+                        )
+                        drawCircle(
+                            color = Color(0xFF28F5FF),
                             radius = radius - 3.dp.toPx(),
-                            style = Stroke(width = 3.2.dp.toPx())
+                            style = Stroke(width = 3.6.dp.toPx())
                         )
 
-                        // Checkmark path drawn progressively
                         val path = Path().apply {
                             moveTo(size.width * 0.30f, size.height * 0.52f)
                             lineTo(size.width * 0.44f, size.height * 0.66f)
@@ -276,7 +269,7 @@ fun PostRecordGlassPopup(
                             path = animatedPath,
                             color = TungstenWhite,
                             style = Stroke(
-                                width = 4.6.dp.toPx(),
+                                width = 5.2.dp.toPx(),
                                 cap = StrokeCap.Round,
                                 join = StrokeJoin.Round
                             )
@@ -287,12 +280,12 @@ fun PostRecordGlassPopup(
                 // Title & subtitle
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.popup2_title),
                         color = TungstenWhite,
-                        fontSize = 24.sp,
+                        fontSize = 25.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val subtitle = if (recording.exportedToGallery || recording.storageLabel.contains("Internal", ignoreCase = true)) {
@@ -302,18 +295,25 @@ fun PostRecordGlassPopup(
                     }
                     Text(
                         text = subtitle,
-                        color = SteelMuted,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = Color(0xFFB4C6D6),
+                        fontSize = 15.sp
                     )
                 }
 
-                // Real video horizontal info card
+                // Real video horizontal info card matching Reference 2
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0x2EFFFFFF))
-                        .border(0.9.dp, Color(0x36FFFFFF), RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0x474B6174),
+                                    Color(0x3D2E4253)
+                                )
+                            )
+                        )
+                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(18.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onPlay()
@@ -325,7 +325,7 @@ fun PostRecordGlassPopup(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(104.dp)
+                            .width(108.dp)
                             .aspectRatio(16f / 10f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF0A0D12)),
@@ -351,7 +351,7 @@ fun PostRecordGlassPopup(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.58f)),
+                                .background(Color.Black.copy(alpha = 0.62f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -365,7 +365,7 @@ fun PostRecordGlassPopup(
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
                             text = if (recording.displayName.endsWith(".mp4", true)) {
@@ -374,39 +374,40 @@ fun PostRecordGlassPopup(
                                 "${recording.displayName}.mp4"
                             },
                             color = TungstenWhite,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Schedule,
                                 contentDescription = null,
-                                tint = SteelMuted,
+                                tint = Color(0xFFC2D2E2),
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = Formatters.formatTimecodeFull(recording.durationMs),
-                                color = SteelMuted,
+                                color = Color(0xFFC2D2E2),
                                 style = MaterialTheme.typography.labelMedium
                             )
                             Text(
                                 text = "|",
-                                color = SteelMuted.copy(alpha = 0.55f),
+                                color = Color(0x80C2D2E2),
                                 style = MaterialTheme.typography.labelMedium
                             )
                             Icon(
                                 imageVector = Icons.Filled.Description,
                                 contentDescription = null,
-                                tint = SteelMuted,
+                                tint = Color(0xFFC2D2E2),
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = Formatters.formatFileSize(recording.fileSizeBytes),
-                                color = SteelMuted,
+                                color = Color(0xFFC2D2E2),
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1
                             )
@@ -414,7 +415,7 @@ fun PostRecordGlassPopup(
                     }
                 }
 
-                // 3 Bottom Action Buttons: Edit, Bagikan, Buka Galeri (brightest cyan)
+                // 3 Bottom Action Buttons: Edit, Bagikan, Buka Galeri (brightest glowing electric cyan)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -467,36 +468,45 @@ private fun GlassPopupActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(22.dp)
     val bgBrush = if (highlighted) {
         Brush.verticalGradient(
             colors = listOf(
-                ElectricCyan.copy(alpha = 0.58f),
-                Color(0x8A008A9A)
+                Color(0xD900CBE6),
+                Color(0xC2008FA8),
+                Color(0xCC00718A)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0x38FFFFFF),
-                Color(0x281B2630)
+                Color(0x663B5266),
+                Color(0x521F2F3F)
             )
         )
     }
 
     Box(
         modifier = modifier
-            .height(64.dp)
+            .height(68.dp)
             .then(
                 if (highlighted) {
-                    Modifier.shadow(14.dp, shape, spotColor = ElectricCyanGlow.copy(alpha = 0.7f))
+                    Modifier.drawBehind {
+                        drawRoundRect(
+                            color = ElectricCyanGlow.copy(alpha = 0.42f),
+                            topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
+                            size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
+                            cornerRadius = CornerRadius(24.dp.toPx()),
+                            style = Stroke(width = 7.dp.toPx())
+                        )
+                    }
                 } else Modifier
             )
             .clip(shape)
             .background(bgBrush)
             .border(
-                width = if (highlighted) 1.6.dp else 0.9.dp,
-                color = if (highlighted) ElectricCyanGlow else GlassBorderSubtle,
+                width = if (highlighted) 2.dp else 1.dp,
+                color = if (highlighted) Color(0xFFB5FDFF) else Color(0x4DFFFFFF),
                 shape = shape
             )
             .clickable(onClick = onClick)
@@ -506,7 +516,7 @@ private fun GlassPopupActionButton(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,

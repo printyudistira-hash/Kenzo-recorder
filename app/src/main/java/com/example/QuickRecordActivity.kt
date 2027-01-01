@@ -180,11 +180,6 @@ class QuickRecordActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.25f))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = ::cancelAndFinish
-                            )
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
