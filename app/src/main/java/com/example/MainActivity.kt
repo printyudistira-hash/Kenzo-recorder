@@ -1,0 +1,562 @@
+package com.example
+
+import android.Manifest
+import android.app.Activity
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.RadioButtonChecked
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.RecordingEntity
+import com.example.recorder.RecordTileService
+import com.example.recorder.RecordingPhase
+import com.example.ui.MainViewModel
+import com.example.ui.PendingProjection
+import com.example.ui.screens.PreSaveEditScreen
+import com.example.ui.screens.RecordingsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudioScreen
+import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.SignalCrimson
+
+enum class AppTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    STUDIO(
+        route = "studio",
+        labelRes = R.string.nav_studio,
+        selectedIcon = Icons.Filled.FiberManualRecord,
+        unselectedIcon = Icons.Outlined.RadioButtonChecked
+    ),
+    RECORDINGS(
+        route = "recordings",
+        labelRes = R.string.nav_recordings,
+        selectedIcon = Icons.Filled.VideoLibrary,
+        unselectedIcon = Icons.Outlined.VideoLibrary
+    ),
+    SETTINGS(
+        route = "settings",
+        labelRes = R.string.nav_settings,
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings
+    )
+}
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_QUICK_RECORD = "com.example.ACTION_QUICK_RECORD"
+    }
+
+    private var quickRecordTrigger = mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (intent?.action == ACTION_QUICK_RECORD) {
+            quickRecordTrigger.intValue += 1
+        }
+        setContent {
+            MyApplicationTheme {
+                RekamLayarRoot(quickRecordTrigger = quickRecordTrigger.intValue)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == ACTION_QUICK_RECORD) {
+            quickRecordTrigger.intValue += 1
+        }
+    }
+}
+
+@Composable
+private fun RekamLayarRoot(
+    quickRecordTrigger: Int,
+    viewModel: MainViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
+    val pendingDraft by viewModel.pendingDraft.collectAsStateWithLifecycle()
+    val isSavingDraft by viewModel.isSavingDraft.collectAsStateWithLifecycle()
+    val allRecordings by viewModel.allRecordings.collectAsStateWithLifecycle()
+    val filteredRecordings by viewModel.filteredRecordings.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
+    val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
+
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.STUDIO) }
+    var playingRecordingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val playingRecording = remember(playingRecordingId, allRecordings) {
+        playingRecordingId?.let { id -> allRecordings.firstOrNull { it.id == id } }
+    }
+    var showQsHelpDialog by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshLibraryAndStorage()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val projectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.startWithCountdownAndLaunchService(
+                PendingProjection(resultCode = result.resultCode, data = data)
+            )
+        } else {
+            viewModel.notifyMessage(context.getString(R.string.msg_projection_denied))
+        }
+    }
+
+    fun launchScreenCapturePrompt() {
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        projectionLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val needsMic = settings.audioSource.requiresMicPermission
+        if (needsMic && grants[Manifest.permission.RECORD_AUDIO] == false) {
+            viewModel.notifyMessage(context.getString(R.string.msg_permission_mic_denied))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            grants[Manifest.permission.POST_NOTIFICATIONS] == false
+        ) {
+            viewModel.notifyMessage(context.getString(R.string.msg_permission_notif_hint))
+        }
+        launchScreenCapturePrompt()
+    }
+
+    fun requestStartRecording() {
+        val needed = mutableListOf<String>()
+        if (settings.audioSource.requiresMicPermission &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        if (needed.isNotEmpty()) {
+            permissionsLauncher.launch(needed.toTypedArray())
+        } else {
+            launchScreenCapturePrompt()
+        }
+    }
+
+    // Handle Quick Settings Tile & launcher shortcut triggers
+    LaunchedEffect(quickRecordTrigger) {
+        if (quickRecordTrigger > 0 && sessionState.phase == RecordingPhase.IDLE && pendingDraft == null) {
+            currentTab = AppTab.STUDIO
+            requestStartRecording()
+        }
+    }
+
+    fun requestAddQuickSettingsTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val statusBarManager = context.getSystemService(StatusBarManager::class.java)
+            if (statusBarManager != null) {
+                val component = ComponentName(context, RecordTileService::class.java)
+                statusBarManager.requestAddTileService(
+                    component,
+                    context.getString(R.string.qs_tile_label),
+                    Icon.createWithResource(context, R.drawable.ic_notif_record),
+                    ContextCompat.getMainExecutor(context)
+                ) { resultCode ->
+                    when (resultCode) {
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
+                            viewModel.notifyMessage(context.getString(R.string.msg_qs_tile_added))
+                        }
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
+                            viewModel.notifyMessage(context.getString(R.string.msg_qs_tile_exists))
+                        }
+                        else -> Unit
+                    }
+                }
+                return
+            }
+        }
+        showQsHelpDialog = true
+    }
+
+    fun shareRecording(item: RecordingEntity) {
+        val uri = viewModel.getShareUri(item)
+        if (uri == null) {
+            viewModel.notifyMessage(context.getString(R.string.msg_file_missing))
+            return
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, item.displayName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.action_share)))
+        } catch (_: Exception) {
+            viewModel.notifyMessage(context.getString(R.string.msg_share_error))
+        }
+    }
+
+    // Priority Overlay 1: Edit Before Save / Trim Editor
+    val activeDraft = pendingDraft
+    if (activeDraft != null) {
+        PreSaveEditScreen(
+            draft = activeDraft,
+            initialCopyToGallery = settings.autoExportToGallery,
+            isSaving = isSavingDraft,
+            onSave = { desiredName, startMs, endMs, removeAudio, copyToGallery ->
+                viewModel.saveEditedDraft(
+                    draft = activeDraft,
+                    desiredName = desiredName,
+                    trimStartMs = startMs,
+                    trimEndMs = endMs,
+                    removeAudio = removeAudio,
+                    copyToGallery = copyToGallery
+                )
+            },
+            onDiscard = { viewModel.discardDraft(activeDraft) }
+        )
+        return
+    }
+
+    // Priority Overlay 2: Fullscreen Video Player
+    if (playingRecording != null) {
+        VideoPlayerScreen(
+            recording = playingRecording,
+            onBack = { playingRecordingId = null },
+            onEdit = { item ->
+                playingRecordingId = null
+                viewModel.openEditorForRecording(item)
+            },
+            onShare = ::shareRecording,
+            onExport = { viewModel.exportToGallery(it) },
+            onRename = { item, newName -> viewModel.renameRecording(item, newName) },
+            onDelete = { item ->
+                viewModel.deleteRecording(item)
+                playingRecordingId = null
+            }
+        )
+        return
+    }
+
+    BackHandler(enabled = currentTab != AppTab.STUDIO) {
+        currentTab = AppTab.STUDIO
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
+                                    selectedTextColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
+                                    indicatorColor = if (tab == AppTab.STUDIO) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.testTag("nav_${tab.route}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            if (useRail) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
+                                    selectedTextColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
+                                    indicatorColor = if (tab == AppTab.STUDIO) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                ),
+                                modifier = Modifier.testTag("rail_${tab.route}")
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        TabContent(
+                            currentTab = currentTab,
+                            settings = settings,
+                            sessionState = sessionState,
+                            allRecordings = allRecordings,
+                            filteredRecordings = filteredRecordings,
+                            searchQuery = searchQuery,
+                            selectedFilter = selectedFilter,
+                            selectedSort = selectedSort,
+                            storageInfo = storageInfo,
+                            viewModel = viewModel,
+                            onStartRecord = ::requestStartRecording,
+                            onRequestAddQsTile = ::requestAddQuickSettingsTile,
+                            onShareRecording = ::shareRecording,
+                            onPlayRecording = { playingRecordingId = it.id },
+                            onEditRecording = viewModel::openEditorForRecording,
+                            onSwitchTab = { currentTab = it },
+                            contentPadding = PaddingValues(0.dp)
+                        )
+                    }
+                }
+            } else {
+                TabContent(
+                    currentTab = currentTab,
+                    settings = settings,
+                    sessionState = sessionState,
+                    allRecordings = allRecordings,
+                    filteredRecordings = filteredRecordings,
+                    searchQuery = searchQuery,
+                    selectedFilter = selectedFilter,
+                    selectedSort = selectedSort,
+                    storageInfo = storageInfo,
+                    viewModel = viewModel,
+                    onStartRecord = ::requestStartRecording,
+                    onRequestAddQsTile = ::requestAddQuickSettingsTile,
+                    onShareRecording = ::shareRecording,
+                    onPlayRecording = { playingRecordingId = it.id },
+                    onEditRecording = viewModel::openEditorForRecording,
+                    onSwitchTab = { currentTab = it },
+                    contentPadding = innerPadding
+                )
+            }
+        }
+    }
+
+    if (showQsHelpDialog) {
+        AlertDialog(
+            onDismissRequest = { showQsHelpDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.settings_quick_panel_title)) },
+            text = { Text(stringResource(R.string.msg_qs_tile_manual)) },
+            confirmButton = {
+                TextButton(onClick = { showQsHelpDialog = false }) {
+                    Text(stringResource(R.string.action_close), color = ElectricCyan)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TabContent(
+    currentTab: AppTab,
+    settings: com.example.data.model.RecorderSettings,
+    sessionState: com.example.recorder.RecordingSessionState,
+    allRecordings: List<RecordingEntity>,
+    filteredRecordings: List<RecordingEntity>,
+    searchQuery: String,
+    selectedFilter: com.example.ui.RecordingFilter,
+    selectedSort: com.example.ui.RecordingSort,
+    storageInfo: com.example.data.local.StorageInfo,
+    viewModel: MainViewModel,
+    onStartRecord: () -> Unit,
+    onRequestAddQsTile: () -> Unit,
+    onShareRecording: (RecordingEntity) -> Unit,
+    onPlayRecording: (RecordingEntity) -> Unit,
+    onEditRecording: (RecordingEntity) -> Unit,
+    onSwitchTab: (AppTab) -> Unit,
+    contentPadding: PaddingValues
+) {
+    when (currentTab) {
+        AppTab.STUDIO -> StudioScreen(
+            settings = settings,
+            sessionState = sessionState,
+            latestRecording = allRecordings.firstOrNull(),
+            totalRecordingsCount = allRecordings.size,
+            storageInfo = storageInfo,
+            onStartRecord = onStartRecord,
+            onPauseResume = viewModel::togglePauseResume,
+            onStopRecord = viewModel::stopRecording,
+            onCancelCountdown = viewModel::cancelCountdown,
+            onSelectAudio = viewModel::setAudioSource,
+            onSelectResolution = viewModel::setResolution,
+            onSelectFps = viewModel::setFps,
+            onSelectCountdown = viewModel::setCountdownSeconds,
+            onToggleEditBeforeSave = viewModel::setEditBeforeSave,
+            onRequestAddQsTile = onRequestAddQsTile,
+            onOpenRecording = onPlayRecording,
+            onNavigateToRecordings = { onSwitchTab(AppTab.RECORDINGS) },
+            contentPadding = contentPadding
+        )
+        AppTab.RECORDINGS -> RecordingsScreen(
+            recordings = filteredRecordings,
+            totalCount = allRecordings.size,
+            searchQuery = searchQuery,
+            selectedFilter = selectedFilter,
+            selectedSort = selectedSort,
+            onSearchQueryChange = viewModel::onSearchQueryChange,
+            onFilterChange = viewModel::onFilterChange,
+            onSortChange = viewModel::onSortChange,
+            onPlayRecording = onPlayRecording,
+            onEditRecording = onEditRecording,
+            onShareRecording = onShareRecording,
+            onExportRecording = viewModel::exportToGallery,
+            onRenameRecording = viewModel::renameRecording,
+            onDeleteRecording = viewModel::deleteRecording,
+            onNavigateToStudio = { onSwitchTab(AppTab.STUDIO) },
+            contentPadding = contentPadding
+        )
+        AppTab.SETTINGS -> SettingsScreen(
+            settings = settings,
+            storageInfo = storageInfo,
+            totalRecordingsCount = allRecordings.size,
+            onSelectResolution = viewModel::setResolution,
+            onSelectFps = viewModel::setFps,
+            onSelectBitrate = viewModel::setBitrate,
+            onSelectOrientation = viewModel::setOrientation,
+            onSelectAudio = viewModel::setAudioSource,
+            onSelectCountdown = viewModel::setCountdownSeconds,
+            onToggleAutoExport = viewModel::setAutoExportToGallery,
+            onToggleEditBeforeSave = viewModel::setEditBeforeSave,
+            onRequestAddQsTile = onRequestAddQsTile,
+            onClearAllRecordings = viewModel::deleteAllRecordings,
+            contentPadding = contentPadding
+        )
+    }
+}

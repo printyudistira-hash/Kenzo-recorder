@@ -1,0 +1,6 @@
+{
+  "name": "Kenzo Recorder",
+  "description": "Aplikasi perekam layar modern dengan audio internal, mikrofon, kontrol Panel Cepat, pustaka video lokal, editor potong & bisukan sebelum menyimpan, dan pemutar bawaan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

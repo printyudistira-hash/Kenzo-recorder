@@ -1,0 +1,159 @@
+<resources>
+    <string name="app_name">Kenzo Recorder</string>
+
+    <!-- Navigation -->
+    <string name="nav_studio">Studio</string>
+    <string name="nav_recordings">Rekaman</string>
+    <string name="nav_settings">Pengaturan</string>
+
+    <!-- Studio status -->
+    <string name="status_ready">SIAP MEREKAM</string>
+    <string name="status_countdown">HITUNG MUNDUR</string>
+    <string name="status_recording">MEREKAM</string>
+    <string name="status_paused">DIJEDA</string>
+    <string name="status_saving">MENYIMPAN…</string>
+
+    <!-- Studio controls -->
+    <string name="action_start_record">Mulai Rekam</string>
+    <string name="action_stop_record">Berhenti</string>
+    <string name="action_pause_record">Jeda</string>
+    <string name="action_resume_record">Lanjutkan</string>
+    <string name="action_cancel_countdown">Batal</string>
+    <string name="action_view_all">Lihat Semua</string>
+    <string name="label_latest_recording">Rekaman Terbaru</string>
+    <string name="label_quick_config">Pengaturan Cepat</string>
+    <string name="label_free_storage">Ruang Tersedia</string>
+    <string name="label_total_recordings">Total Rekaman</string>
+    <string name="label_resolution">Resolusi</string>
+    <string name="label_fps">Kecepatan Frame</string>
+    <string name="label_audio">Sumber Audio</string>
+    <string name="label_countdown">Hitung Mundur</string>
+    <string name="label_bitrate">Bitrate Video</string>
+    <string name="label_orientation">Orientasi</string>
+
+    <!-- Audio source options -->
+    <string name="audio_none">Tanpa Audio</string>
+    <string name="audio_mic">Mikrofon</string>
+    <string name="audio_internal">Audio Internal</string>
+    <string name="audio_both">Internal + Mikrofon</string>
+    <string name="audio_internal_note">Audio internal membutuhkan Android 10+ dan hanya merekam aplikasi yang mengizinkan penangkapan audio.</string>
+
+    <!-- Recordings library -->
+    <string name="recordings_title">Pustaka Rekaman</string>
+    <string name="search_recordings_hint">Cari nama rekaman…</string>
+    <string name="filter_all">Semua</string>
+    <string name="filter_today">Hari Ini</string>
+    <string name="filter_large">Besar (&gt;10 MB)</string>
+    <string name="sort_newest">Terbaru</string>
+    <string name="sort_oldest">Terlama</string>
+    <string name="sort_largest">Terbesar</string>
+    <string name="sort_duration">Terlama Durasi</string>
+    <string name="empty_recordings_title">Belum Ada Rekaman</string>
+    <string name="empty_recordings_desc">Ketuk tombol Rekam di tab Studio untuk menangkap layar, tutorial, atau momen penting Anda dalam kualitas tinggi.</string>
+    <string name="empty_recordings_cta">Buka Studio</string>
+    <string name="empty_search_title">Tidak Ditemukan</string>
+    <string name="empty_search_desc">Coba kata kunci atau filter lain.</string>
+
+    <!-- Actions & dialogs -->
+    <string name="action_play">Putar</string>
+    <string name="action_share">Bagikan</string>
+    <string name="action_rename">Ubah Nama</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_save_gallery">Simpan ke Galeri</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_close">Tutup</string>
+    <string name="dialog_rename_title">Ubah Nama Rekaman</string>
+    <string name="dialog_rename_label">Nama file</string>
+    <string name="dialog_delete_title">Hapus Rekaman?</string>
+    <string name="dialog_delete_desc">Video \"%1$s\" akan dihapus permanen dari perangkat ini.</string>
+    <string name="dialog_clear_all_title">Hapus Semua Rekaman?</string>
+    <string name="dialog_clear_all_desc">Semua %1$d video rekaman akan dihapus permanen.</string>
+
+    <!-- Feedback messages -->
+    <string name="msg_saved_gallery">Video berhasil disimpan ke Galeri (Movies/Kenzo Recorder).</string>
+    <string name="msg_export_failed">Gagal menyimpan ke Galeri.</string>
+    <string name="msg_recording_saved">Rekaman tersimpan: %1$s</string>
+    <string name="msg_recording_deleted">Rekaman dihapus.</string>
+    <string name="msg_recording_renamed">Nama rekaman diperbarui.</string>
+    <string name="msg_permission_mic_denied">Izin mikrofon ditolak. Perekaman akan dilanjutkan tanpa audio mikrofon.</string>
+    <string name="msg_permission_notif_hint">Izinkan notifikasi agar kontrol Jeda &amp; Berhenti tampil saat merekam layar.</string>
+    <string name="msg_projection_denied">Izin tangkapan layar dibatalkan.</string>
+    <string name="msg_internal_audio_fallback">Audio internal memerlukan Android 10+. Beralih ke mode Mikrofon.</string>
+    <string name="msg_recording_error">Gagal memulai perekaman: %1$s</string>
+    <string name="msg_share_error">Tidak ada aplikasi untuk membagikan video ini.</string>
+    <string name="msg_file_missing">File video tidak ditemukan di perangkat.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_section_video">Kualitas Video</string>
+    <string name="settings_section_audio">Audio &amp; Tangkapan</string>
+    <string name="settings_section_storage">Penyimpanan</string>
+    <string name="settings_section_about">Tentang Aplikasi</string>
+    <string name="settings_auto_gallery">Simpan otomatis ke Galeri</string>
+    <string name="settings_auto_gallery_desc">Salin hasil rekaman ke folder Movies/Kenzo Recorder agar muncul di Galeri.</string>
+    <string name="settings_show_touches_tip">Gunakan tombol notifikasi untuk menjeda atau menghentikan rekaman saat membuka aplikasi lain.</string>
+    <string name="settings_clear_all">Hapus Semua Rekaman</string>
+    <string name="settings_version">Versi Aplikasi</string>
+    <string name="settings_storage_used">Digunakan oleh Rekaman</string>
+    <string name="settings_storage_free">Ruang Kosong Perangkat</string>
+    <string name="settings_app_desc">Perekam layar lokal tanpa iklan dengan dukungan audio internal, mikrofon, kontrol notifikasi, dan pemutar video bawaan.</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_name">Kontrol Perekaman Layar</string>
+    <string name="notif_channel_desc">Menampilkan status dan tombol kontrol saat merekam layar.</string>
+    <string name="notif_title_recording">Sedang merekam layar</string>
+    <string name="notif_title_paused">Perekaman dijeda</string>
+    <string name="notif_text_tap_open">Ketuk untuk membuka Kenzo Recorder</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_record_button">Tombol mulai rekam layar</string>
+    <string name="cd_stop_button">Tombol hentikan rekaman</string>
+    <string name="cd_pause_button">Tombol jeda rekaman</string>
+    <string name="cd_resume_button">Tombol lanjutkan rekaman</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_video_thumbnail">Pratinjau video %1$s</string>
+    <string name="cd_more_options">Opsi lainnya</string>
+    <string name="cd_search">Cari</string>
+    <string name="cd_clear_search">Hapus pencarian</string>
+    <string name="cd_play_pause">Putar atau jeda video</string>
+    <string name="cd_rewind_5s">Mundur 5 detik</string>
+    <string name="cd_forward_5s">Maju 5 detik</string>
+    <string name="cd_toggle_mute">Bisukan atau aktifkan suara</string>
+
+    <!-- Quick Settings Tile & Shortcuts -->
+    <string name="qs_tile_label">Rekam Layar</string>
+    <string name="qs_tile_stop_label">Hentikan</string>
+    <string name="qs_tile_subtitle_idle">Ketuk untuk mulai</string>
+    <string name="shortcut_record_short">Rekam</string>
+    <string name="shortcut_record_long">Mulai Rekam Layar</string>
+    <string name="settings_quick_panel_title">Panel Cepat Sistem</string>
+    <string name="settings_quick_panel_desc">Tambahkan tombol Kenzo Recorder ke Panel Cepat (Quick Settings) agar bisa merekam langsung dari mana saja.</string>
+    <string name="action_add_qs_tile">Tambah ke Panel Cepat</string>
+    <string name="msg_qs_tile_added">Tile Kenzo Recorder ditambahkan ke Panel Cepat.</string>
+    <string name="msg_qs_tile_exists">Tile Kenzo Recorder sudah ada di Panel Cepat.</string>
+    <string name="msg_qs_tile_manual">Buka Panel Cepat dari atas layar, ketuk ikon Edit (pensil), lalu seret tile \"Rekam Layar\" ke daftar aktif.</string>
+
+    <!-- Edit Before Save -->
+    <string name="settings_edit_before_save">Edit sebelum menyimpan</string>
+    <string name="settings_edit_before_save_desc">Buka editor untuk memotong durasi, mengubah nama, atau membisukan audio sebelum video disimpan.</string>
+    <string name="action_edit">Edit</string>
+    <string name="editor_title">Edit Rekaman</string>
+    <string name="editor_trim_label">Potong Durasi</string>
+    <string name="editor_mute_title">Bisukan Audio</string>
+    <string name="editor_mute_desc">Hapus jalur suara dari video yang disimpan.</string>
+    <string name="editor_copy_gallery">Salin juga ke Galeri (Movies/Kenzo Recorder)</string>
+    <string name="editor_discard">Buang</string>
+    <string name="editor_save">Simpan Video</string>
+    <string name="editor_save_copy">Simpan Salinan</string>
+    <string name="editor_saving">Memproses video…</string>
+    <string name="editor_discard_title">Buang Rekaman Ini?</string>
+    <string name="editor_discard_desc">Hasil rekaman yang belum disimpan ini akan dihapus permanen.</string>
+    <string name="editor_trim_failed">Gagal memproses pemotongan video. Menyimpan file asli…</string>
+    <string name="editor_discarded">Rekaman dibuang.</string>
+    <string name="editor_no_audio_notice">Video ini direkam tanpa audio.</string>
+    <string name="studio_qs_badge">Panel Cepat</string>
+    <string name="studio_edit_badge">Edit Dulu</string>
+    <string name="studio_qs_prompt">Tambah tombol Rekam ke Panel Cepat</string>
+    <string name="studio_qs_prompt_sub">Mulai &amp; hentikan rekaman dari atas layar</string>
+</resources>

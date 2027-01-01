@@ -1,0 +1,116 @@
+package com.example.recorder
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import com.example.MainActivity
+import com.example.R
+import com.example.RekamLayarApp
+import com.example.util.Formatters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class RecordTileService : TileService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateJob: Job? = null
+
+    override fun onStartListening() {
+        super.onStartListening()
+        val holder = (application as RekamLayarApp).container.sessionStateHolder
+        stateJob?.cancel()
+        stateJob = scope.launch {
+            holder.state.collect { state ->
+                updateTileUI(state)
+            }
+        }
+    }
+
+    override fun onStopListening() {
+        stateJob?.cancel()
+        stateJob = null
+        super.onStopListening()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val holder = (application as RekamLayarApp).container.sessionStateHolder
+        when (holder.state.value.phase) {
+            RecordingPhase.RECORDING, RecordingPhase.PAUSED -> {
+                ScreenRecordService.sendAction(this, ScreenRecordService.ACTION_STOP)
+            }
+            else -> {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    action = MainActivity.ACTION_QUICK_RECORD
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val pendingIntent = PendingIntent.getActivity(
+                        this,
+                        901,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    startActivityAndCollapse(pendingIntent)
+                } else {
+                    @Suppress("DEPRECATION")
+                    startActivityAndCollapse(intent)
+                }
+            }
+        }
+    }
+
+    private fun updateTileUI(session: RecordingSessionState) {
+        val tile = qsTile ?: return
+        when (session.phase) {
+            RecordingPhase.RECORDING -> {
+                tile.state = Tile.STATE_ACTIVE
+                tile.label = getString(R.string.qs_tile_stop_label)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = "${Formatters.formatDuration(session.elapsedMs)} • ${getString(R.string.status_recording)}"
+                }
+            }
+            RecordingPhase.PAUSED -> {
+                tile.state = Tile.STATE_ACTIVE
+                tile.label = getString(R.string.qs_tile_stop_label)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = "${Formatters.formatDuration(session.elapsedMs)} • ${getString(R.string.status_paused)}"
+                }
+            }
+            RecordingPhase.COUNTDOWN -> {
+                tile.state = Tile.STATE_ACTIVE
+                tile.label = getString(R.string.status_countdown)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = "${session.countdownRemaining} dtk"
+                }
+            }
+            RecordingPhase.SAVING -> {
+                tile.state = Tile.STATE_UNAVAILABLE
+                tile.label = getString(R.string.status_saving)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = null
+                }
+            }
+            RecordingPhase.IDLE -> {
+                tile.state = Tile.STATE_INACTIVE
+                tile.label = getString(R.string.qs_tile_label)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = getString(R.string.qs_tile_subtitle_idle)
+                }
+            }
+        }
+        tile.updateTile()
+    }
+
+    override fun onDestroy() {
+        stateJob?.cancel()
+        scope.cancel()
+        super.onDestroy()
+    }
+}
