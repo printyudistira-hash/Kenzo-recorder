@@ -106,6 +106,7 @@ fun PostRecordGlassPopup(
     recording: RecordingEntity,
     visible: Boolean,
     useTranslucentGlass: Boolean = true,
+    osBlurActive: Boolean = false,
     onDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
     onPlay: () -> Unit,
     onEdit: () -> Unit,
@@ -184,48 +185,15 @@ fun PostRecordGlassPopup(
         exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.9f, animationSpec = tween(180)),
         modifier = modifier
     ) {
-        val cardShape = RoundedCornerShape(26.dp)
-        val fillBrush = if (useTranslucentGlass) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0x6616222C),
-                    Color(0x52101418),
-                    Color(0x6B0B151D)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF162028),
-                    ObsidianBackground,
-                    Color(0xFF0E151C)
-                )
-            )
-        }
-
-        Box(
+        FrostedGlassCard(
+            cornerRadius = 26.dp,
+            osBlurActive = osBlurActive,
+            useTranslucentGlass = useTranslucentGlass,
+            accentGlowCenter = Offset(0.50f, 0.22f),
+            accentGlowAlpha = 0.18f,
             modifier = Modifier
                 .widthIn(min = 296.dp, max = 380.dp)
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 22.dp,
-                    shape = cardShape,
-                    ambientColor = ElectricCyan.copy(alpha = 0.4f),
-                    spotColor = ElectricCyan.copy(alpha = 0.55f)
-                )
-                .clip(cardShape)
-                .background(fillBrush)
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            ElectricCyan.copy(alpha = 0.8f),
-                            ElectricCyan.copy(alpha = 0.35f),
-                            ElectricCyanGlow.copy(alpha = 0.95f)
-                        )
-                    ),
-                    shape = cardShape
-                )
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
@@ -234,21 +202,6 @@ fun PostRecordGlassPopup(
                 }
                 .testTag("glass_popup_post_record")
         ) {
-            // Subtle bottom-center glow behind cyan CTA
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(ElectricCyan.copy(alpha = 0.16f), Color.Transparent),
-                                center = Offset(size.width * 0.5f, size.height * 0.24f),
-                                radius = size.width * 0.52f
-                            )
-                        )
-                    }
-            )
-
             // Top-right close X button (no header/logo/title!)
             Box(
                 modifier = Modifier

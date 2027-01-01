@@ -31,6 +31,7 @@ import com.example.R
 import com.example.RekamLayarApp
 import com.example.data.local.StorageVolumeHelper
 import com.example.data.model.AudioSourceOption
+import com.example.data.model.CaptureOrientation
 import com.example.data.model.VideoBitrate
 import com.example.data.model.VideoFps
 import com.example.data.model.VideoResolution
@@ -95,7 +96,10 @@ class CameraRecordService : Service() {
                 val audio = intent.getStringExtra(ScreenRecordService.EXTRA_AUDIO_SOURCE)?.let { n ->
                     AudioSourceOption.entries.firstOrNull { it.name == n }
                 } ?: AudioSourceOption.MIC
-                startCameraRecording(res, fps, bitrate, audio)
+                val orientation = intent.getStringExtra(ScreenRecordService.EXTRA_ORIENTATION)?.let { n ->
+                    CaptureOrientation.entries.firstOrNull { it.name == n }
+                } ?: CaptureOrientation.AUTO
+                startCameraRecording(res, fps, bitrate, audio, orientation)
             }
             ACTION_STOP -> stopAndSave()
         }
@@ -107,7 +111,8 @@ class CameraRecordService : Service() {
         resolution: VideoResolution,
         fps: VideoFps,
         bitrateOption: VideoBitrate,
-        requestedAudio: AudioSourceOption
+        requestedAudio: AudioSourceOption,
+        orientation: CaptureOrientation
     ) {
         if (isRecording) return
         val camGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -132,13 +137,17 @@ class CameraRecordService : Service() {
             } ?: manager.cameraIdList.firstOrNull()
                 ?: throw IllegalStateException(getString(R.string.msg_camera_unavailable))
 
-            val (w, h) = when (resolution) {
+            val (rawW, rawH) = when (resolution) {
                 VideoResolution.P480 -> 854 to 480
                 VideoResolution.P720 -> 1280 to 720
                 else -> 1280 to 720
             }
-            activeWidth = w
-            activeHeight = h
+            val (w, h) = when (orientation) {
+                CaptureOrientation.PORTRAIT -> rawW to rawH // sensor landscape + 270 hint yields portrait playback
+                else -> rawW to rawH
+            }
+            activeWidth = if (orientation == CaptureOrientation.PORTRAIT) h else w
+            activeHeight = if (orientation == CaptureOrientation.PORTRAIT) w else h
             activeFps = fps.value.coerceAtMost(30)
             val bitrate = bitrateOption.bitsPerSecond ?: Formatters.computeAdaptiveBitrate(w, h, activeFps)
 
@@ -162,6 +171,11 @@ class CameraRecordService : Service() {
                 setVideoSize(w, h)
                 setVideoFrameRate(activeFps)
                 setVideoEncodingBitRate(bitrate)
+                if (orientation == CaptureOrientation.PORTRAIT) {
+                    setOrientationHint(270)
+                } else if (orientation == CaptureOrientation.LANDSCAPE) {
+                    setOrientationHint(0)
+                }
                 if (recordMic) {
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioSamplingRate(44_100)

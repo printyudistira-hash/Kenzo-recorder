@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -50,11 +51,23 @@ class PostRecordPopupActivity : ComponentActivity() {
         disableTransitions()
         cancelCompletedNotification()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = (28 * resources.displayMetrics.density).toInt()
+                    dimAmount = 0f
+                }
+                window.setBackgroundBlurRadius((28 * resources.displayMetrics.density).toInt())
+            }
+        }
+
         val savedId = intent?.getLongExtra(EXTRA_SAVED_RECORDING_ID, -1L) ?: -1L
         val autoAction = intent?.getStringExtra(EXTRA_AUTO_ACTION)
 
         setContent {
             MyApplicationTheme {
+                val osBlurActive = com.example.ui.components.rememberCrossWindowBlurEnabled()
                 var recording by remember {
                     mutableStateOf(
                         appContainer().sessionStateHolder.lastSavedRecording.value?.takeIf {
@@ -107,6 +120,7 @@ class PostRecordPopupActivity : ComponentActivity() {
                             recording = current,
                             visible = visible,
                             useTranslucentGlass = true,
+                            osBlurActive = osBlurActive,
                             onPlay = { openMainAndFinish(playRecordingId = current.id) },
                             onEdit = { openMainAndFinish(editRecordingId = current.id) },
                             onShare = { shareAndFinish(current) },

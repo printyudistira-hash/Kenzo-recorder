@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AudioSourceOption
+import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
 import com.example.data.model.RecordingMode
 import com.example.data.model.VideoFps
@@ -102,8 +103,10 @@ fun PreRecordGlassPopup(
     settings: RecorderSettings,
     visible: Boolean,
     useTranslucentGlass: Boolean = true,
+    osBlurActive: Boolean = false,
     onDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
     onSelectMode: (RecordingMode) -> Unit,
+    onSelectOrientation: (CaptureOrientation) -> Unit = {},
     onSelectResolution: (VideoResolution) -> Unit,
     onSelectFps: (VideoFps) -> Unit,
     onSelectAudio: (AudioSourceOption) -> Unit,
@@ -141,65 +144,17 @@ fun PreRecordGlassPopup(
         exit = fadeOut(tween(170)) + scaleOut(targetScale = 0.90f, animationSpec = tween(170)),
         modifier = modifier
     ) {
-        val cardShape = RoundedCornerShape(26.dp)
-        val baseFill = if (useTranslucentGlass) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0x6616222C),
-                    Color(0x52101418),
-                    Color(0x660E161E)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF162028),
-                    ObsidianBackground,
-                    Color(0xFF0E151C)
-                )
-            )
-        }
-
-        Box(
+        FrostedGlassCard(
+            cornerRadius = 26.dp,
+            osBlurActive = osBlurActive,
+            useTranslucentGlass = useTranslucentGlass,
+            accentGlowCenter = Offset(0.20f, 0.04f),
+            accentGlowAlpha = 0.16f,
             modifier = Modifier
                 .widthIn(min = 296.dp, max = 368.dp)
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 20.dp,
-                    shape = cardShape,
-                    ambientColor = ElectricCyan.copy(alpha = 0.35f),
-                    spotColor = ElectricCyan.copy(alpha = 0.45f)
-                )
-                .clip(cardShape)
-                .background(baseFill)
-                .border(
-                    width = 1.4.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            ElectricCyan.copy(alpha = 0.85f),
-                            ElectricCyan.copy(alpha = 0.35f),
-                            ElectricCyan.copy(alpha = 0.75f)
-                        )
-                    ),
-                    shape = cardShape
-                )
                 .testTag("glass_popup_pre_record")
         ) {
-            // Subtle top radial cyan edge aura (does NOT blur text/icons)
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(ElectricCyan.copy(alpha = 0.14f), Color.Transparent),
-                                center = Offset(size.width * 0.2f, 0f),
-                                radius = size.width * 0.85f
-                            )
-                        )
-                    }
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -419,6 +374,13 @@ fun PreRecordGlassPopup(
                         }
                     }
                 }
+
+                // Orientation mode selector (Auto / Potret / Landscape)
+                OrientationModeSelector(
+                    selected = settings.orientation,
+                    onSelect = onSelectOrientation,
+                    testTagPrefix = "popup1_orientation"
+                )
 
                 // Mic Toggle + Real-Time Cyan Audio Visualizer Row
                 Row(
@@ -746,7 +708,7 @@ fun RealtimeAudioVisualizer(
         for (i in 0 until barCount) {
             val dist = kotlin.math.abs(i - centerIdx) / centerIdx.coerceAtLeast(1f)
             val envelope = (1f - dist * 0.62f).coerceIn(0.25f, 1f)
-            val waveScale = 0.72f + 0.28f * kotlin.math.sin((i * 1.1f) + smoothAmp * 6f).toFloat().let { kotlin.math.abs(it) }
+            val waveScale = 0.72f + 0.28f * kotlin.math.abs(kotlin.math.sin((i * 1.1f) + smoothAmp * 6f))
             val heightRatio = if (active) {
                 (0.14f + smoothAmp * 0.86f * envelope * waveScale).coerceIn(0.14f, 1f)
             } else {

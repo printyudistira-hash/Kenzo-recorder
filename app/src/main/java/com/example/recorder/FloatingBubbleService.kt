@@ -280,7 +280,7 @@ class FloatingBubbleService : Service() {
 
     private fun attachGlassPopupWindow(isPostRecord: Boolean) {
         val screen = getUsableScreenSize()
-        val targetWidth = (screen.first - dp(28)).coerceIn(dp(296), dp(380))
+        val targetWidth = (screen.first - dp(24)).coerceIn(dp(304), dp(388))
         val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
 
@@ -306,9 +306,10 @@ class FloatingBubbleService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = ((screen.first - targetWidth) / 2).coerceAtLeast(dp(12))
-            y = (screen.second * if (isPostRecord) 0.24f else 0.20f).toInt().coerceAtLeast(dp(48))
+            y = (screen.second * if (isPostRecord) 0.24f else 0.17f).toInt().coerceAtLeast(dp(44))
+            dimAmount = 0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsBlur) {
-                blurBehindRadius = dp(24)
+                blurBehindRadius = dp(32)
             }
         }
         popupParams = params
@@ -321,6 +322,7 @@ class FloatingBubbleService : Service() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             setContent {
                 MyApplicationTheme {
                     val settings by appContainer().settingsRepository.settings.collectAsState(
@@ -328,16 +330,23 @@ class FloatingBubbleService : Service() {
                     )
                     val visible by popupVisibleState
                     val savedEntity by postRecordEntityState
+                    val osBlurActive = com.example.ui.components.rememberCrossWindowBlurEnabled()
 
                     if (!isPostRecord) {
                         PreRecordGlassPopup(
                             settings = settings,
                             visible = visible,
                             useTranslucentGlass = true,
+                            osBlurActive = osBlurActive,
                             onDrag = ::dragPopupBy,
                             onSelectMode = { mode ->
                                 scope.launch {
                                     appContainer().settingsRepository.setRecordingMode(mode)
+                                }
+                            },
+                            onSelectOrientation = { orientation ->
+                                scope.launch {
+                                    appContainer().settingsRepository.setOrientation(orientation)
                                 }
                             },
                             onSelectResolution = { res ->
@@ -402,6 +411,7 @@ class FloatingBubbleService : Service() {
                                 recording = currentEntity,
                                 visible = visible,
                                 useTranslucentGlass = true,
+                                osBlurActive = osBlurActive,
                                 onDrag = ::dragPopupBy,
                                 onPlay = {
                                     dismissPopupWithAnimation {

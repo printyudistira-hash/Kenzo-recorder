@@ -81,7 +81,9 @@ import com.example.recorder.RecordTileService
 import com.example.recorder.RecordingPhase
 import com.example.ui.MainViewModel
 import com.example.ui.PendingProjection
+import com.example.ui.components.FuturisticSplashScreen
 import com.example.ui.components.PostRecordGlassPopup
+import com.example.ui.components.rememberCrossWindowBlurEnabled
 import com.example.ui.screens.PreSaveEditScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
@@ -208,6 +210,14 @@ private fun RekamLayarRoot(
         playingRecordingId?.let { id -> allRecordings.firstOrNull { it.id == id } }
     }
     var showQsHelpDialog by remember { mutableStateOf(false) }
+
+    val launchedFromDeepLink = quickRecordTrigger > 0 ||
+        openTabRequest != null ||
+        editRecordingRequest != null ||
+        playRecordingRequest != null
+    var showSplash by rememberSaveable { mutableStateOf(!launchedFromDeepLink) }
+    var studioEntranceReady by rememberSaveable { mutableStateOf(launchedFromDeepLink) }
+    val osBlurActive = rememberCrossWindowBlurEnabled()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -647,6 +657,7 @@ private fun RekamLayarRoot(
                             onPlayRecording = { playingRecordingId = it.id },
                             onEditRecording = viewModel::openEditorForRecording,
                             onSwitchTab = { currentTab = it },
+                            studioEntranceReady = studioEntranceReady,
                             contentPadding = PaddingValues(0.dp)
                         )
                     }
@@ -673,6 +684,7 @@ private fun RekamLayarRoot(
                     onPlayRecording = { playingRecordingId = it.id },
                     onEditRecording = viewModel::openEditorForRecording,
                     onSwitchTab = { currentTab = it },
+                    studioEntranceReady = studioEntranceReady,
                     contentPadding = innerPadding
                 )
             }
@@ -698,6 +710,7 @@ private fun RekamLayarRoot(
                 recording = savedPopup,
                 visible = true,
                 useTranslucentGlass = true,
+                osBlurActive = osBlurActive,
                 onPlay = {
                     viewModel.clearLastSavedRecording()
                     playingRecordingId = savedPopup.id
@@ -717,6 +730,16 @@ private fun RekamLayarRoot(
                 onDismiss = viewModel::clearLastSavedRecording
             )
         }
+    }
+
+    // Non-blocking futuristic startup splash animation (auto-skipped for shortcuts/deep-links; tap to skip)
+    if (showSplash) {
+        FuturisticSplashScreen(
+            onFinished = {
+                showSplash = false
+                studioEntranceReady = true
+            }
+        )
     }
 
     if (showQsHelpDialog) {
@@ -756,6 +779,7 @@ private fun TabContent(
     onPlayRecording: (RecordingEntity) -> Unit,
     onEditRecording: (RecordingEntity) -> Unit,
     onSwitchTab: (AppTab) -> Unit,
+    studioEntranceReady: Boolean,
     contentPadding: PaddingValues
 ) {
     when (currentTab) {
@@ -765,11 +789,13 @@ private fun TabContent(
             latestRecording = allRecordings.firstOrNull(),
             totalRecordingsCount = allRecordings.size,
             storageInfo = storageInfo,
+            entranceReady = studioEntranceReady,
             onStartRecord = onStartRecord,
             onPauseResume = viewModel::togglePauseResume,
             onStopRecord = viewModel::stopRecording,
             onCancelCountdown = viewModel::cancelCountdown,
             onSelectMode = viewModel::setRecordingMode,
+            onSelectOrientation = viewModel::setOrientation,
             onToggleMic = viewModel::toggleMicQuick,
             onSelectAudio = viewModel::setAudioSource,
             onSelectResolution = viewModel::setResolution,

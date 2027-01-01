@@ -41,7 +41,7 @@ enum class AudioSourceOption(val label: String, val shortLabel: String) {
 enum class CaptureOrientation(val label: String, val shortLabel: String) {
     AUTO("Otomatis", "Auto"),
     PORTRAIT("Potret", "Potret"),
-    LANDSCAPE("Lanskap", "Lanskap")
+    LANDSCAPE("Landscape", "Landscape")
 }
 
 enum class RecordingMode(val label: String, val shortLabel: String) {

@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -66,6 +73,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -82,6 +90,7 @@ import com.example.R
 import com.example.data.local.RecordingEntity
 import com.example.data.local.StorageInfo
 import com.example.data.model.AudioSourceOption
+import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
 import com.example.data.model.RecordingMode
 import com.example.data.model.VideoFps
@@ -89,9 +98,11 @@ import com.example.data.model.VideoResolution
 import com.example.recorder.RealMicAudioMeter
 import com.example.recorder.RecordingPhase
 import com.example.recorder.RecordingSessionState
+import com.example.ui.components.FrostedGlassCard
 import com.example.ui.components.GlassMicCircleButton
 import com.example.ui.components.LiveSignalBars
 import com.example.ui.components.LocalThumbnailImage
+import com.example.ui.components.OrientationModeSelector
 import com.example.ui.components.RealtimeAudioVisualizer
 import com.example.ui.components.RecordingModeCard
 import com.example.ui.components.SecondaryTransportButton
@@ -116,11 +127,13 @@ fun StudioScreen(
     latestRecording: RecordingEntity?,
     totalRecordingsCount: Int,
     storageInfo: StorageInfo,
+    entranceReady: Boolean = true,
     onStartRecord: () -> Unit,
     onPauseResume: () -> Unit,
     onStopRecord: () -> Unit,
     onCancelCountdown: () -> Unit,
     onSelectMode: (RecordingMode) -> Unit,
+    onSelectOrientation: (CaptureOrientation) -> Unit,
     onToggleMic: () -> Unit,
     onSelectAudio: (AudioSourceOption) -> Unit,
     onSelectResolution: (VideoResolution) -> Unit,
@@ -143,6 +156,30 @@ fun StudioScreen(
         sessionState.phase == RecordingPhase.PAUSED
     val micEnabled = settings.audioSource.requiresMicPermission
 
+    // Smooth staggered slide-up & fade-in entrance triggered once splash exits
+    val entranceProgress = remember { Animatable(if (entranceReady) 1f else 0f) }
+    LaunchedEffect(entranceReady) {
+        if (entranceReady && entranceProgress.value < 1f) {
+            entranceProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+    val ep = entranceProgress.value
+
+    // Soft cyan breathing glow on Start Recording button
+    val glowPulse = rememberInfiniteTransition(label = "studio_start_glow")
+    val ctaGlowAlpha by glowPulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.68f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cta_glow_alpha"
+    )
+
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(micEnabled, isIdle, sessionState.phase) {
         if (micEnabled && (isIdle || sessionState.phase == RecordingPhase.RECORDING)) {
@@ -154,12 +191,20 @@ fun StudioScreen(
         }
     }
 
+    fun Modifier.staggeredSlideFade(start: Float, end: Float): Modifier {
+        val local = ((ep - start) / (end - start).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+        val eased = 1f - (1f - local) * (1f - local) * (1f - local)
+        return this.graphicsLayer {
+            alpha = eased
+            translationY = (1f - eased) * 26.dp.toPx()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
             .drawBehind {
-                // Soft ambient dark glassmorphism cyan aura
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(ElectricCyan.copy(alpha = 0.14f), Color.Transparent),
@@ -186,9 +231,11 @@ fun StudioScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top Header matching Popup 1
+            // Top Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredSlideFade(0.00f, 0.45f),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -222,7 +269,7 @@ fun StudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${settings.resolution.shortLabel} • ${settings.fps.label} • ${settings.audioSource.shortLabel}",
+                            text = "${settings.resolution.shortLabel} • ${settings.fps.label} • ${settings.orientation.shortLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = SteelMuted
                         )
@@ -233,7 +280,6 @@ fun StudioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Quick button to summon real floating Popup 1 over other apps
                     Box(
                         modifier = Modifier
                             .height(38.dp)
@@ -278,58 +324,23 @@ fun StudioScreen(
                 }
             }
 
-            // Unified Dark Glassmorphism Control Cockpit Card
-            val cardShape = RoundedCornerShape(26.dp)
-            Box(
+            // Unified Frosted Charcoal Glass Cockpit Card
+            FrostedGlassCard(
+                cornerRadius = 26.dp,
+                osBlurActive = false,
+                useTranslucentGlass = true,
+                accentGlowCenter = Offset(0.22f, 0.06f),
+                accentGlowAlpha = 0.14f,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = 18.dp,
-                        shape = cardShape,
-                        ambientColor = ElectricCyan.copy(alpha = 0.25f),
-                        spotColor = ElectricCyan.copy(alpha = 0.35f)
-                    )
-                    .clip(cardShape)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0x6616222C),
-                                Color(0x52101418),
-                                Color(0x660E161E)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.3.dp,
-                        brush = Brush.verticalGradient(
-                            colors = when (sessionState.phase) {
-                                RecordingPhase.RECORDING -> listOf(
-                                    SignalCrimson.copy(alpha = 0.85f),
-                                    SignalCrimson.copy(alpha = 0.35f),
-                                    SignalCrimson.copy(alpha = 0.7f)
-                                )
-                                RecordingPhase.PAUSED -> listOf(
-                                    AmberPause.copy(alpha = 0.85f),
-                                    AmberPause.copy(alpha = 0.35f),
-                                    AmberPause.copy(alpha = 0.7f)
-                                )
-                                else -> listOf(
-                                    ElectricCyan.copy(alpha = 0.8f),
-                                    ElectricCyan.copy(alpha = 0.32f),
-                                    ElectricCyan.copy(alpha = 0.65f)
-                                )
-                            }
-                        ),
-                        shape = cardShape
-                    )
+                    .staggeredSlideFade(0.12f, 0.72f)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
-                    // When recording / countdown / paused / saving, show prominent glass telemetry header
                     AnimatedVisibility(visible = !isIdle, enter = fadeIn(), exit = fadeOut()) {
                         Column(
                             modifier = Modifier
@@ -523,7 +534,6 @@ fun StudioScreen(
                             }
                         }
 
-                        // Compact Countdown Glass Pill
                         Row(
                             modifier = Modifier
                                 .height(48.dp)
@@ -552,6 +562,14 @@ fun StudioScreen(
                             )
                         }
                     }
+
+                    // Orientation Mode Selector (Auto / Potret / Landscape)
+                    OrientationModeSelector(
+                        selected = settings.orientation,
+                        enabled = isIdle,
+                        onSelect = onSelectOrientation,
+                        testTagPrefix = "studio_orientation"
+                    )
 
                     // Live Real-Time AudioRecord Visualizer Row
                     Row(
@@ -590,7 +608,7 @@ fun StudioScreen(
                         )
                     }
 
-                    // Wide Glowing Capsule Start Recording Button (Matching Popup 1)
+                    // Wide Glowing Capsule Start Recording Button with subtle breathing cyan glow
                     if (isIdle) {
                         Box(
                             modifier = Modifier
@@ -599,23 +617,27 @@ fun StudioScreen(
                                 .shadow(
                                     elevation = 16.dp,
                                     shape = CircleShape,
-                                    ambientColor = ElectricCyan.copy(alpha = 0.45f),
-                                    spotColor = ElectricCyan.copy(alpha = 0.55f)
+                                    ambientColor = ElectricCyan.copy(alpha = ctaGlowAlpha * 0.7f),
+                                    spotColor = ElectricCyanGlow.copy(alpha = ctaGlowAlpha)
                                 )
                                 .clip(CircleShape)
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
-                                            Color(0x52122630),
-                                            Color(0x47101418),
-                                            Color(0x52122630)
+                                            Color(0x66122630),
+                                            Color(0x52101418),
+                                            Color(0x66122630)
                                         )
                                     )
                                 )
                                 .border(
                                     width = 1.6.dp,
                                     brush = Brush.horizontalGradient(
-                                        colors = listOf(ElectricCyan, ElectricCyanGlow, ElectricCyan)
+                                        colors = listOf(
+                                            ElectricCyan.copy(alpha = 0.75f + ctaGlowAlpha * 0.25f),
+                                            ElectricCyanGlow,
+                                            ElectricCyan.copy(alpha = 0.75f + ctaGlowAlpha * 0.25f)
+                                        )
                                     ),
                                     shape = CircleShape
                                 )
@@ -656,6 +678,7 @@ fun StudioScreen(
                 color = Color(0x4216222C),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .staggeredSlideFade(0.32f, 0.88f)
                     .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                     .testTag("studio_add_qs_tile_card")
             ) {
@@ -704,6 +727,7 @@ fun StudioScreen(
                 color = Color(0x42141D25),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .staggeredSlideFade(0.42f, 0.96f)
                     .border(1.dp, GlassBorderSubtle, RoundedCornerShape(20.dp))
             ) {
                 Column(
@@ -769,9 +793,12 @@ fun StudioScreen(
                 }
             }
 
-            // Latest Recording Glass Preview Card (matching Popup 2 horizontal card)
+            // Latest Recording Glass Preview Card
             if (latestRecording != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.staggeredSlideFade(0.50f, 1.00f)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -890,6 +917,7 @@ fun StudioScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .staggeredSlideFade(0.50f, 1.00f)
                         .aspectRatio(16f / 7.5f)
                         .clip(RoundedCornerShape(20.dp))
                         .border(1.dp, GlassBorderSubtle, RoundedCornerShape(20.dp))

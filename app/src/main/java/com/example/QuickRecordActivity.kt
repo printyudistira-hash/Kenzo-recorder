@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -148,9 +149,21 @@ class QuickRecordActivity : ComponentActivity() {
             return
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !skipPopup) {
+            runCatching {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = (28 * resources.displayMetrics.density).toInt()
+                    dimAmount = 0f
+                }
+                window.setBackgroundBlurRadius((28 * resources.displayMetrics.density).toInt())
+            }
+        }
+
         setContent {
             MyApplicationTheme {
                 val liveSettings by appContainer().settingsRepository.settings.collectAsState(initial = activeSettings)
+                val osBlurActive = com.example.ui.components.rememberCrossWindowBlurEnabled()
 
                 BackHandler {
                     cancelAndFinish()
@@ -179,9 +192,15 @@ class QuickRecordActivity : ComponentActivity() {
                             settings = liveSettings,
                             visible = showInlinePopup1.value,
                             useTranslucentGlass = true,
+                            osBlurActive = osBlurActive,
                             onSelectMode = { mode ->
                                 lifecycleScope.launch {
                                     appContainer().settingsRepository.setRecordingMode(mode)
+                                }
+                            },
+                            onSelectOrientation = { orientation ->
+                                lifecycleScope.launch {
+                                    appContainer().settingsRepository.setOrientation(orientation)
                                 }
                             },
                             onSelectResolution = { res ->
@@ -317,6 +336,7 @@ class QuickRecordActivity : ComponentActivity() {
                 putExtra(ScreenRecordService.EXTRA_FPS, activeSettings.fps.value)
                 putExtra(ScreenRecordService.EXTRA_BITRATE, activeSettings.bitrate.name)
                 putExtra(ScreenRecordService.EXTRA_AUDIO_SOURCE, activeSettings.audioSource.name)
+                putExtra(ScreenRecordService.EXTRA_ORIENTATION, activeSettings.orientation.name)
             }
             ContextCompat.startForegroundService(this@QuickRecordActivity, camIntent)
             finishSilently()

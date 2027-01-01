@@ -660,6 +660,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(ScreenRecordService.EXTRA_FPS, cfg.fps.value)
             putExtra(ScreenRecordService.EXTRA_BITRATE, cfg.bitrate.name)
             putExtra(ScreenRecordService.EXTRA_AUDIO_SOURCE, cfg.audioSource.name)
+            putExtra(ScreenRecordService.EXTRA_ORIENTATION, cfg.orientation.name)
         }
         ContextCompat.startForegroundService(app, camIntent)
     }
