@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.example.util.Formatters
@@ -21,7 +22,8 @@ import java.io.FileOutputStream
 data class StorageInfo(
     val freeBytes: Long = 0L,
     val totalBytes: Long = 0L,
-    val usedByRecordingsBytes: Long = 0L
+    val usedByRecordingsBytes: Long = 0L,
+    val activeLabel: String = "Penyimpanan Internal"
 )
 
 class RecordingsRepository(
@@ -30,10 +32,17 @@ class RecordingsRepository(
 ) {
     val recordings: Flow<List<RecordingEntity>> = dao.observeAll()
 
-    fun getRecordingsDir(): File {
+    fun getRecordingsDir(targetVolume: DetectedStorageVolume? = null): File {
+        val explicitPath = targetVolume?.directoryPath
+        if (!explicitPath.isNullOrBlank()) {
+            val volDir = File(explicitPath)
+            if (volDir.exists() || volDir.mkdirs()) {
+                return volDir
+            }
+        }
         val extMovies = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
         val dir = if (extMovies != null) {
-            File(extMovies, "RekamLayar")
+            File(extMovies, StorageVolumeHelper.APP_FOLDER_NAME)
         } else {
             File(context.filesDir, "recordings")
         }
@@ -47,17 +56,27 @@ class RecordingsRepository(
         return dir
     }
 
-    fun createNewOutputFile(baseName: String = Formatters.generateRecordingFileName()): File {
+    fun createNewOutputFile(
+        baseName: String = Formatters.generateRecordingFileName(),
+        targetVolume: DetectedStorageVolume? = null
+    ): File {
         val safeName = Formatters.sanitizeFileName(baseName)
-        var candidate = File(getRecordingsDir(), "$safeName.mp4")
+        val dir = getRecordingsDir(targetVolume)
+        var candidate = File(dir, "$safeName.mp4")
         var counter = 1
         while (candidate.exists()) {
-            candidate = File(getRecordingsDir(), "${safeName}_$counter.mp4")
+            candidate = File(dir, "${safeName}_$counter.mp4")
             counter++
         }
         return candidate
     }
 
+    /**
+     * Registers a completed recording using a SINGLE authoritative copy on Android 10+:
+     * 1) If a custom SAF folder (SD Card / External SSD) is selected -> move to SAF, delete local temp.
+     * 2) Else if autoExportToGallery is enabled -> move to MediaStore Gallery, delete local temp.
+     * 3) Else keep the single app-private local file.
+     */
     suspend fun registerCompletedRecording(
         file: File,
         width: Int,
@@ -65,7 +84,8 @@ class RecordingsRepository(
         fps: Int,
         audioSource: String,
         fallbackDurationMs: Long,
-        autoExportToGallery: Boolean
+        autoExportToGallery: Boolean,
+        targetVolume: DetectedStorageVolume? = null
     ): RecordingEntity? = withContext(Dispatchers.IO) {
         if (!file.exists() || file.length() == 0L) {
             return@withContext null
@@ -104,7 +124,6 @@ class RecordingsRepository(
                 thumbPath = thumbFile.absolutePath
             }
         } catch (_: Exception) {
-            // Keep fallback metadata if retriever fails on an unusual codec/emulator
         } finally {
             try {
                 retriever.release()
@@ -112,39 +131,136 @@ class RecordingsRepository(
             }
         }
 
+        val fileSize = file.length()
+        val displayName = file.nameWithoutExtension
+        val storageLabel = targetVolume?.label ?: inferStorageLabel(file)
+
         val entity = RecordingEntity(
-            displayName = file.nameWithoutExtension,
+            displayName = displayName,
             filePath = file.absolutePath,
             durationMs = durationMs.coerceAtLeast(0L),
-            fileSizeBytes = file.length(),
+            fileSizeBytes = fileSize,
             width = actualWidth,
             height = actualHeight,
             fps = fps,
             audioSource = audioSource,
             createdAtMs = System.currentTimeMillis(),
             thumbnailPath = thumbPath,
-            exportedToGallery = false
+            exportedToGallery = false,
+            galleryUri = null,
+            safUri = null,
+            storageLabel = storageLabel
         )
 
         val insertedId = dao.insert(entity)
         val saved = entity.copy(id = insertedId)
 
-        if (autoExportToGallery) {
-            val exported = exportToGalleryInternal(saved)
-            if (exported) {
-                dao.markExported(insertedId)
-                return@withContext saved.copy(exportedToGallery = true)
+        // Priority 1: Custom SAF folder (External SSD / SD Card) -> single copy inside SAF
+        if (targetVolume?.treeUri != null) {
+            val safCreated = copyToSafTree(file, Uri.parse(targetVolume.treeUri))
+            if (safCreated != null && isUriReadable(safCreated)) {
+                dao.moveToSafOnly(insertedId, safCreated.toString())
+                try {
+                    file.delete()
+                } catch (_: Exception) {
+                }
+                return@withContext saved.copy(
+                    filePath = "",
+                    safUri = safCreated.toString()
+                )
             }
         }
+
+        // Priority 2: Move directly into MediaStore Gallery (zero duplicate copy on API 29+)
+        if (autoExportToGallery) {
+            val exportedUri = exportToGalleryInternal(saved, targetVolume?.mediaStoreVolumeName)
+            if (exportedUri != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isUriReadable(exportedUri)) {
+                    dao.moveToGalleryOnly(insertedId, exportedUri.toString())
+                    try {
+                        file.delete()
+                    } catch (_: Exception) {
+                    }
+                    return@withContext saved.copy(
+                        filePath = "",
+                        exportedToGallery = true,
+                        galleryUri = exportedUri.toString()
+                    )
+                } else {
+                    dao.markExported(insertedId, exportedUri.toString())
+                    return@withContext saved.copy(
+                        exportedToGallery = true,
+                        galleryUri = exportedUri.toString()
+                    )
+                }
+            }
+        }
+
         saved
     }
 
+    private fun isUriReadable(uri: Uri): Boolean {
+        return try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { fd ->
+                fd.length != 0L
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun inferStorageLabel(file: File): String {
+        return try {
+            val storageManager = context.getSystemService(android.os.storage.StorageManager::class.java)
+            val vol = storageManager?.getStorageVolume(file)
+            when {
+                vol == null || vol.isPrimary -> "Penyimpanan Internal"
+                else -> vol.getDescription(context)?.takeIf { it.isNotBlank() } ?: "Kartu SD / Eksternal"
+            }
+        } catch (_: Exception) {
+            "Penyimpanan Internal"
+        }
+    }
+
+    private fun copyToSafTree(sourceFile: File, treeUri: Uri): Uri? {
+        return try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val targetUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                parentUri,
+                "video/mp4",
+                sourceFile.name
+            ) ?: return null
+            context.contentResolver.openOutputStream(targetUri)?.use { out ->
+                FileInputStream(sourceFile).use { input ->
+                    input.copyTo(out)
+                }
+            } ?: return null
+            targetUri
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Two-way sync: removes stale database records whose underlying file,
+     * MediaStore Gallery entry, or SAF document was deleted externally.
+     */
     suspend fun syncWithDisk() = withContext(Dispatchers.IO) {
         val current = dao.getAllOnce()
         for (item in current) {
-            val file = File(item.filePath)
-            if (!file.exists() || file.length() == 0L) {
-                item.thumbnailPath?.let { File(it).delete() }
+            val localOk = item.filePath.isNotBlank() && File(item.filePath).let { it.exists() && it.length() > 0L }
+            val galleryOk = !item.galleryUri.isNullOrBlank() && isUriReadable(Uri.parse(item.galleryUri))
+            val safOk = !item.safUri.isNullOrBlank() && isUriReadable(Uri.parse(item.safUri))
+
+            if (!localOk && !galleryOk && !safOk) {
+                item.thumbnailPath?.let {
+                    try {
+                        File(it).delete()
+                    } catch (_: Exception) {
+                    }
+                }
                 dao.deleteById(item.id)
             } else if (item.thumbnailPath == null || !File(item.thumbnailPath).exists()) {
                 generateThumbnailFor(item)
@@ -153,9 +269,14 @@ class RecordingsRepository(
     }
 
     private suspend fun generateThumbnailFor(item: RecordingEntity) {
+        val uri = item.resolveMediaUri() ?: return
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(item.filePath)
+            if (uri.scheme == "file" && uri.path != null) {
+                retriever.setDataSource(uri.path)
+            } else {
+                retriever.setDataSource(context, uri)
+            }
             val bitmap = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: return
             val thumbFile = File(getThumbnailsDir(), "${item.displayName}_${item.id}.jpg")
@@ -177,47 +298,111 @@ class RecordingsRepository(
         withContext(Dispatchers.IO) {
             val cleanName = Formatters.sanitizeFileName(rawNewName)
             if (cleanName == item.displayName) return@withContext true
-            val oldFile = File(item.filePath)
-            if (!oldFile.exists()) return@withContext false
 
-            var target = File(oldFile.parentFile ?: getRecordingsDir(), "$cleanName.mp4")
-            var suffix = 1
-            while (target.exists() && target.absolutePath != oldFile.absolutePath) {
-                target = File(oldFile.parentFile ?: getRecordingsDir(), "${cleanName}_$suffix.mp4")
-                suffix++
+            var newFilePath = item.filePath
+            var renamedAny = false
+
+            if (item.filePath.isNotBlank()) {
+                val oldFile = File(item.filePath)
+                if (oldFile.exists()) {
+                    var target = File(oldFile.parentFile ?: getRecordingsDir(), "$cleanName.mp4")
+                    var suffix = 1
+                    while (target.exists() && target.absolutePath != oldFile.absolutePath) {
+                        target = File(oldFile.parentFile ?: getRecordingsDir(), "${cleanName}_$suffix.mp4")
+                        suffix++
+                    }
+                    if (oldFile.renameTo(target)) {
+                        newFilePath = target.absolutePath
+                        renamedAny = true
+                    }
+                }
             }
 
-            val renamed = oldFile.renameTo(target)
-            if (renamed) {
-                dao.updateNameAndPath(item.id, target.nameWithoutExtension, target.absolutePath)
+            if (!item.galleryUri.isNullOrBlank()) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, "$cleanName.mp4")
+                    }
+                    val updated = context.contentResolver.update(Uri.parse(item.galleryUri), values, null, null)
+                    if (updated > 0) renamedAny = true
+                } catch (_: Exception) {
+                }
             }
-            renamed
+
+            if (!item.safUri.isNullOrBlank()) {
+                try {
+                    DocumentsContract.renameDocument(
+                        context.contentResolver,
+                        Uri.parse(item.safUri),
+                        "$cleanName.mp4"
+                    )
+                    renamedAny = true
+                } catch (_: Exception) {
+                }
+            }
+
+            if (renamedAny) {
+                dao.updateNameAndPath(item.id, cleanName, newFilePath)
+            }
+            renamedAny
         }
 
+    suspend fun deleteRecordingById(id: Long) = withContext(Dispatchers.IO) {
+        val item = dao.getById(id) ?: return@withContext
+        deleteRecording(item)
+    }
+
     suspend fun deleteRecording(item: RecordingEntity) = withContext(Dispatchers.IO) {
-        File(item.filePath).delete()
-        item.thumbnailPath?.let { File(it).delete() }
+        if (item.filePath.isNotBlank()) {
+            try {
+                File(item.filePath).delete()
+            } catch (_: Exception) {
+            }
+        }
+        item.thumbnailPath?.let {
+            try {
+                File(it).delete()
+            } catch (_: Exception) {
+            }
+        }
+        item.galleryUri?.let { uriStr ->
+            try {
+                context.contentResolver.delete(Uri.parse(uriStr), null, null)
+            } catch (_: Exception) {
+            }
+        }
+        item.safUri?.let { uriStr ->
+            try {
+                DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(uriStr))
+            } catch (_: Exception) {
+            }
+        }
         dao.deleteById(item.id)
     }
 
     suspend fun deleteAllRecordings() = withContext(Dispatchers.IO) {
         val all = dao.getAllOnce()
-        all.forEach { item ->
-            File(item.filePath).delete()
-            item.thumbnailPath?.let { File(it).delete() }
-        }
-        dao.deleteAll()
+        all.forEach { deleteRecording(it) }
     }
 
     suspend fun exportToGallery(item: RecordingEntity): Boolean = withContext(Dispatchers.IO) {
-        val ok = exportToGalleryInternal(item)
-        if (ok) dao.markExported(item.id)
-        ok
+        if (!item.galleryUri.isNullOrBlank() && isUriReadable(Uri.parse(item.galleryUri))) {
+            return@withContext true
+        }
+        val uri = exportToGalleryInternal(item, null)
+        if (uri != null) {
+            dao.markExported(item.id, uri.toString())
+            true
+        } else {
+            false
+        }
     }
 
-    private fun exportToGalleryInternal(item: RecordingEntity): Boolean {
-        val source = File(item.filePath)
-        if (!source.exists()) return false
+    private fun exportToGalleryInternal(
+        item: RecordingEntity,
+        preferredVolumeName: String?
+    ): Uri? {
+        val sourceUri = item.resolveMediaUri() ?: return null
 
         return try {
             val resolver = context.contentResolver
@@ -225,64 +410,101 @@ class RecordingsRepository(
                 put(MediaStore.Video.Media.DISPLAY_NAME, "${item.displayName}.mp4")
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Kenzo Recorder")
+                    put(
+                        MediaStore.Video.Media.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_MOVIES}/${StorageVolumeHelper.APP_FOLDER_NAME}"
+                    )
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
 
             val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val volNames = try {
+                    MediaStore.getExternalVolumeNames(context)
+                } catch (_: Exception) {
+                    emptySet()
+                }
+                val chosenVol = when {
+                    preferredVolumeName != null && volNames.contains(preferredVolumeName) -> preferredVolumeName
+                    else -> MediaStore.VOLUME_EXTERNAL_PRIMARY
+                }
+                MediaStore.Video.Media.getContentUri(chosenVol)
             } else {
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             }
 
-            val uri = resolver.insert(collection, values) ?: return false
-            resolver.openOutputStream(uri)?.use { out ->
-                FileInputStream(source).use { input ->
-                    input.copyTo(out)
+            val targetUri = resolver.insert(collection, values) ?: return null
+            val copied = resolver.openOutputStream(targetUri)?.use { out ->
+                val inputStream = if (sourceUri.scheme == "file" && sourceUri.path != null) {
+                    FileInputStream(File(sourceUri.path!!))
+                } else {
+                    resolver.openInputStream(sourceUri)
                 }
-            } ?: return false
+                inputStream?.use { input ->
+                    input.copyTo(out)
+                    true
+                } ?: false
+            } ?: false
+
+            if (!copied) {
+                resolver.delete(targetUri, null, null)
+                return null
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val doneValues = ContentValues().apply {
                     put(MediaStore.Video.Media.IS_PENDING, 0)
                 }
-                resolver.update(uri, doneValues, null, null)
+                resolver.update(targetUri, doneValues, null, null)
             }
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    fun getShareUri(item: RecordingEntity): Uri? {
-        val file = File(item.filePath)
-        if (!file.exists()) return null
-        return try {
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
+            targetUri
         } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun getStorageInfo(): StorageInfo = withContext(Dispatchers.IO) {
-        val dir = getRecordingsDir()
-        val statFs = try {
-            StatFs(dir.absolutePath)
-        } catch (_: Exception) {
-            StatFs(context.filesDir.absolutePath)
+    fun getShareUri(item: RecordingEntity): Uri? {
+        if (!item.galleryUri.isNullOrBlank()) {
+            val uri = Uri.parse(item.galleryUri)
+            if (isUriReadable(uri)) return uri
         }
-        val freeBytes = statFs.availableBytes
-        val totalBytes = statFs.totalBytes
-        val usedBytes = dao.getAllOnce().sumOf { it.fileSizeBytes }
-        StorageInfo(
-            freeBytes = freeBytes,
-            totalBytes = totalBytes,
-            usedByRecordingsBytes = usedBytes
-        )
+        if (!item.safUri.isNullOrBlank()) {
+            val uri = Uri.parse(item.safUri)
+            if (isUriReadable(uri)) return uri
+        }
+        if (item.filePath.isNotBlank()) {
+            val file = File(item.filePath)
+            if (file.exists()) {
+                return try {
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        return null
     }
+
+    suspend fun getStorageInfo(activeVolume: DetectedStorageVolume? = null): StorageInfo =
+        withContext(Dispatchers.IO) {
+            val dir = getRecordingsDir(activeVolume)
+            val statFs = try {
+                StatFs(dir.absolutePath)
+            } catch (_: Exception) {
+                StatFs(context.filesDir.absolutePath)
+            }
+            val freeBytes = statFs.availableBytes
+            val totalBytes = statFs.totalBytes
+            val usedBytes = dao.getAllOnce().sumOf { it.fileSizeBytes }
+            StorageInfo(
+                freeBytes = freeBytes,
+                totalBytes = totalBytes,
+                usedByRecordingsBytes = usedBytes,
+                activeLabel = activeVolume?.label ?: "Penyimpanan Internal"
+            )
+        }
 }

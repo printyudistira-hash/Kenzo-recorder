@@ -17,9 +17,6 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): RecordingEntity?
 
-    @Query("SELECT * FROM recordings WHERE filePath = :path LIMIT 1")
-    suspend fun getByPath(path: String): RecordingEntity?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: RecordingEntity): Long
 
@@ -29,8 +26,14 @@ interface RecordingDao {
     @Query("UPDATE recordings SET thumbnailPath = :thumbPath WHERE id = :id")
     suspend fun updateThumbnail(id: Long, thumbPath: String)
 
-    @Query("UPDATE recordings SET exportedToGallery = 1 WHERE id = :id")
-    suspend fun markExported(id: Long)
+    @Query("UPDATE recordings SET exportedToGallery = 1, galleryUri = :galleryUri WHERE id = :id")
+    suspend fun markExported(id: Long, galleryUri: String?)
+
+    @Query("UPDATE recordings SET filePath = '', safUri = :safUri WHERE id = :id")
+    suspend fun moveToSafOnly(id: Long, safUri: String)
+
+    @Query("UPDATE recordings SET filePath = '', exportedToGallery = 1, galleryUri = :galleryUri WHERE id = :id")
+    suspend fun moveToGalleryOnly(id: Long, galleryUri: String)
 
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun deleteById(id: Long)

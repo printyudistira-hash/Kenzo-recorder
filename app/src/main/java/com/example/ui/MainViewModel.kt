@@ -3,18 +3,22 @@ package com.example.ui
 import android.app.Application
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.RekamLayarApp
+import com.example.data.local.DetectedStorageVolume
 import com.example.data.local.RecordingEntity
 import com.example.data.local.StorageInfo
+import com.example.data.local.StorageVolumeHelper
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
 import com.example.data.model.VideoBitrate
 import com.example.data.model.VideoFps
 import com.example.data.model.VideoResolution
+import com.example.recorder.FloatingBubbleService
 import com.example.recorder.PendingRecordingDraft
 import com.example.recorder.RecorderEvent
 import com.example.recorder.RecordingPhase
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
 
 enum class RecordingFilter(val labelRes: Int) {
@@ -99,6 +104,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _storageInfo = MutableStateFlow(StorageInfo())
     val storageInfo: StateFlow<StorageInfo> = _storageInfo.asStateFlow()
+
+    private val _availableVolumes = MutableStateFlow<List<DetectedStorageVolume>>(emptyList())
+    val availableVolumes: StateFlow<List<DetectedStorageVolume>> = _availableVolumes.asStateFlow()
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -169,13 +177,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshLibraryAndStorage() {
         viewModelScope.launch {
             recordingsRepo.syncWithDisk()
-            _storageInfo.value = recordingsRepo.getStorageInfo()
+            refreshStorage()
         }
     }
 
     fun refreshStorage() {
         viewModelScope.launch {
-            _storageInfo.value = recordingsRepo.getStorageInfo()
+            val app = getApplication<Application>()
+            val currentSettings = settings.value
+            val volumes = withContext(Dispatchers.IO) {
+                StorageVolumeHelper.getAvailableVolumes(app, currentSettings.customStorageTreeUri)
+            }
+            _availableVolumes.value = volumes
+            val active = volumes.firstOrNull { it.id == currentSettings.storageVolumeId && it.isAvailable }
+                ?: volumes.firstOrNull()
+            _storageInfo.value = recordingsRepo.getStorageInfo(active)
+        }
+    }
+
+    fun selectStorageVolume(volume: DetectedStorageVolume) {
+        viewModelScope.launch {
+            settingsRepo.setStorageVolume(volume.id, volume.treeUri)
+            _storageInfo.value = recordingsRepo.getStorageInfo(volume)
+            _snackbarMessages.tryEmit(
+                getApplication<Application>().getString(R.string.msg_storage_changed, volume.label)
+            )
+        }
+    }
+
+    fun setCustomSafFolder(treeUri: String) {
+        viewModelScope.launch {
+            settingsRepo.setStorageVolume(StorageVolumeHelper.CUSTOM_SAF_ID, treeUri)
+            val app = getApplication<Application>()
+            val volumes = withContext(Dispatchers.IO) {
+                StorageVolumeHelper.getAvailableVolumes(app, treeUri)
+            }
+            _availableVolumes.value = volumes
+            val active = volumes.firstOrNull { it.id == StorageVolumeHelper.CUSTOM_SAF_ID }
+                ?: volumes.firstOrNull()
+            _storageInfo.value = recordingsRepo.getStorageInfo(active)
+            _snackbarMessages.tryEmit(
+                app.getString(R.string.msg_storage_changed, active?.label ?: "Folder Kustom")
+            )
         }
     }
 
@@ -223,17 +266,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.setEditBeforeSave(enabled) }
     }
 
+    fun setFloatingBubbleEnabled(enabled: Boolean) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            settingsRepo.setFloatingBubbleEnabled(enabled)
+            if (enabled && FloatingBubbleService.canDrawOverlays(app)) {
+                if (sessionState.value.phase == RecordingPhase.IDLE) {
+                    FloatingBubbleService.show(app)
+                }
+                _snackbarMessages.tryEmit(app.getString(R.string.msg_floating_bubble_on))
+            } else {
+                FloatingBubbleService.stop(app)
+                if (!enabled) {
+                    _snackbarMessages.tryEmit(app.getString(R.string.msg_floating_bubble_off))
+                }
+            }
+        }
+    }
+
+    fun setFloatingBubbleAlpha(alpha: Float) {
+        viewModelScope.launch { settingsRepo.setFloatingBubbleAlpha(alpha) }
+    }
+
+    fun syncFloatingBubbleState() {
+        val app = getApplication<Application>()
+        val enabled = settings.value.floatingBubbleEnabled
+        if (enabled) {
+            if (FloatingBubbleService.canDrawOverlays(app)) {
+                if (sessionState.value.phase == RecordingPhase.IDLE) {
+                    FloatingBubbleService.show(app)
+                }
+            } else {
+                viewModelScope.launch { settingsRepo.setFloatingBubbleEnabled(false) }
+                FloatingBubbleService.stop(app)
+            }
+        } else {
+            FloatingBubbleService.stop(app)
+        }
+    }
+
     fun openEditorForRecording(item: RecordingEntity) {
-        val file = File(item.filePath)
-        if (!file.exists()) {
+        val uri = item.resolveMediaUri()
+        if (uri == null) {
             notifyMessage(getApplication<Application>().getString(R.string.msg_file_missing))
             return
         }
+        val app = getApplication<Application>()
         viewModelScope.launch {
             val hasAudio = withContext(Dispatchers.IO) {
                 val retriever = MediaMetadataRetriever()
                 try {
-                    retriever.setDataSource(file.absolutePath)
+                    if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                        retriever.setDataSource(uri.path)
+                    } else {
+                        retriever.setDataSource(app, uri)
+                    }
                     val flag = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
                     flag?.equals("yes", ignoreCase = true) ?: !item.audioSource.contains("Tanpa", ignoreCase = true)
                 } catch (_: Exception) {
@@ -245,9 +332,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            val localFile = item.filePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
             sessionHolder.setPendingDraft(
                 PendingRecordingDraft(
-                    file = file,
+                    sourceUri = uri,
+                    localTempFile = localFile,
                     suggestedName = item.displayName,
                     durationMs = item.durationMs.coerceAtLeast(1000L),
                     width = item.width,
@@ -274,17 +363,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             val app = getApplication<Application>()
+            val currentSettings = settings.value
+            val activeVolume = withContext(Dispatchers.IO) {
+                StorageVolumeHelper.resolveActiveVolume(
+                    app,
+                    currentSettings.storageVolumeId,
+                    currentSettings.customStorageTreeUri
+                )
+            }
             val isTrimmed = trimStartMs > 250L || (draft.durationMs - trimEndMs) > 250L
             val needsProcess = isTrimmed || removeAudio
-            val isExisting = draft.existingRecordingId != null
+            val existingId = draft.existingRecordingId
+            val isExisting = existingId != null
 
             val targetFile = withContext(Dispatchers.IO) {
                 val cleanBase = Formatters.sanitizeFileName(desiredName)
                 if (needsProcess) {
-                    val processedFile = recordingsRepo.createNewOutputFile(cleanBase)
+                    val processedFile = recordingsRepo.createNewOutputFile(cleanBase, activeVolume)
                     val ok = VideoTrimmer.trimAndProcess(
+                        app,
                         VideoTrimSpec(
-                            sourceFile = draft.file,
+                            sourceUri = draft.sourceUri,
                             outputFile = processedFile,
                             startMs = trimStartMs,
                             endMs = trimEndMs,
@@ -292,7 +391,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                     if (ok) {
-                        if (!isExisting) draft.file.delete()
+                        if (!isExisting) draft.localTempFile?.delete()
                         processedFile
                     } else {
                         processedFile.delete()
@@ -300,20 +399,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             _snackbarMessages.tryEmit(app.getString(R.string.editor_trim_failed))
                         }
                         if (isExisting) {
-                            val copyFile = recordingsRepo.createNewOutputFile(cleanBase)
-                            draft.file.copyTo(copyFile, overwrite = true)
-                            copyFile
+                            copyDraftUriToFile(app, draft.sourceUri, recordingsRepo.createNewOutputFile(cleanBase, activeVolume))
                         } else {
-                            renameDraftFileIfNeeded(draft.file, cleanBase)
+                            draft.localTempFile?.takeIf { it.exists() }?.let {
+                                renameDraftFileIfNeeded(it, cleanBase, activeVolume)
+                            } ?: copyDraftUriToFile(app, draft.sourceUri, recordingsRepo.createNewOutputFile(cleanBase, activeVolume))
                         }
                     }
                 } else {
                     if (isExisting) {
-                        val copyFile = recordingsRepo.createNewOutputFile(cleanBase)
-                        draft.file.copyTo(copyFile, overwrite = true)
-                        copyFile
+                        copyDraftUriToFile(app, draft.sourceUri, recordingsRepo.createNewOutputFile(cleanBase, activeVolume))
                     } else {
-                        renameDraftFileIfNeeded(draft.file, cleanBase)
+                        draft.localTempFile?.takeIf { it.exists() }?.let {
+                            renameDraftFileIfNeeded(it, cleanBase, activeVolume)
+                        } ?: copyDraftUriToFile(app, draft.sourceUri, recordingsRepo.createNewOutputFile(cleanBase, activeVolume))
                     }
                 }
             }
@@ -325,8 +424,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 fps = draft.fps,
                 audioSource = if (removeAudio) app.getString(R.string.audio_none) else draft.audioSourceLabel,
                 fallbackDurationMs = (trimEndMs - trimStartMs).coerceAtLeast(0L),
-                autoExportToGallery = copyToGallery
+                autoExportToGallery = copyToGallery,
+                targetVolume = activeVolume
             )
+
+            // Replace & delete original recording (file, thumbnail, Gallery/SAF entry, DB row) once edited file is safely saved
+            if (saved != null && existingId != null) {
+                recordingsRepo.deleteRecordingById(existingId)
+            }
 
             _isSavingDraft.value = false
             sessionHolder.clearPendingDraft()
@@ -340,9 +445,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun renameDraftFileIfNeeded(source: File, cleanBase: String): File {
+    private fun copyDraftUriToFile(app: Application, sourceUri: Uri, destFile: File): File {
+        try {
+            if (sourceUri.scheme == "file" && !sourceUri.path.isNullOrBlank()) {
+                File(sourceUri.path!!).copyTo(destFile, overwrite = true)
+            } else {
+                app.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return destFile
+    }
+
+    private fun renameDraftFileIfNeeded(
+        source: File,
+        cleanBase: String,
+        targetVolume: DetectedStorageVolume? = null
+    ): File {
         if (source.nameWithoutExtension == cleanBase) return source
-        val dir = source.parentFile ?: recordingsRepo.getRecordingsDir()
+        val dir = source.parentFile ?: recordingsRepo.getRecordingsDir(targetVolume)
         var target = File(dir, "$cleanBase.mp4")
         var counter = 1
         while (target.exists() && target.absolutePath != source.absolutePath) {
@@ -356,7 +481,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (draft.existingRecordingId == null) {
             viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    draft.file.delete()
+                    draft.localTempFile?.delete()
                 } catch (_: Exception) {
                 }
             }
@@ -366,6 +491,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startWithCountdownAndLaunchService(projection: PendingProjection) {
+        val app = getApplication<Application>()
+        FloatingBubbleService.hideImmediately(app)
         val currentSettings = settings.value
         val countdown = currentSettings.countdownSeconds
         countdownJob?.cancel()

@@ -1,18 +1,20 @@
 package com.example.recorder
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 
 data class VideoTrimSpec(
-    val sourceFile: File,
+    val sourceUri: Uri,
     val outputFile: File,
     val startMs: Long,
     val endMs: Long,
@@ -22,14 +24,19 @@ data class VideoTrimSpec(
 object VideoTrimmer {
 
     suspend fun extractThumbnailStrip(
-        file: File,
+        context: Context,
+        sourceUri: Uri,
         frameCount: Int = 8
     ): List<Bitmap> = withContext(Dispatchers.IO) {
-        if (!file.exists() || frameCount <= 0) return@withContext emptyList()
+        if (frameCount <= 0) return@withContext emptyList()
         val retriever = MediaMetadataRetriever()
         val frames = mutableListOf<Bitmap>()
         try {
-            retriever.setDataSource(file.absolutePath)
+            if (sourceUri.scheme == "file" && sourceUri.path != null) {
+                retriever.setDataSource(sourceUri.path)
+            } else {
+                retriever.setDataSource(context, sourceUri)
+            }
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
             if (durationMs <= 0L) {
@@ -72,25 +79,26 @@ object VideoTrimmer {
     }
 
     /**
-     * Performs a fast lossless MP4 trim and/or audio track removal using
-     * MediaExtractor + MediaMuxer. Aligns video start to nearest previous sync sample
-     * to keep output playable on all Android players.
+     * Performs a fast lossless MP4 trim and/or audio track removal from any
+     * file:// or content:// (MediaStore/SAF) source URI.
      */
-    suspend fun trimAndProcess(spec: VideoTrimSpec): Boolean = withContext(Dispatchers.IO) {
-        if (!spec.sourceFile.exists() || spec.sourceFile.length() == 0L) return@withContext false
-
+    suspend fun trimAndProcess(context: Context, spec: VideoTrimSpec): Boolean = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var muxerStarted = false
 
         try {
-            extractor.setDataSource(spec.sourceFile.absolutePath)
+            if (spec.sourceUri.scheme == "file" && spec.sourceUri.path != null) {
+                extractor.setDataSource(spec.sourceUri.path!!)
+            } else {
+                extractor.setDataSource(context, spec.sourceUri, null)
+            }
             val trackCount = extractor.trackCount
             if (trackCount <= 0) return@withContext false
 
             muxer = MediaMuxer(spec.outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-            val trackMap = HashMap<Int, Int>() // extractor index -> muxer index
+            val trackMap = HashMap<Int, Int>()
             var maxBufferSize = 1024 * 1024
             var videoExtractorIndex = -1
             var rotationDegrees = 0
@@ -167,7 +175,6 @@ object VideoTrimmer {
                         sawVideoFrame = true
                     }
                 } else if (!sawVideoFrame) {
-                    // Wait for first video keyframe so A/V start stays aligned
                     extractor.advance()
                     continue
                 }

@@ -8,8 +8,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.RecordingEntity
+import com.example.recorder.FloatingBubbleService
 import com.example.recorder.RecordTileService
 import com.example.recorder.RecordingPhase
 import com.example.ui.MainViewModel
@@ -152,6 +155,7 @@ private fun RekamLayarRoot(
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
     val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
+    val availableVolumes by viewModel.availableVolumes.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.STUDIO) }
     var playingRecordingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -173,10 +177,17 @@ private fun RekamLayarRoot(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshLibraryAndStorage()
+                viewModel.syncFloatingBubbleState()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(settings.floatingBubbleEnabled) {
+        if (settings.floatingBubbleEnabled) {
+            viewModel.syncFloatingBubbleState()
+        }
     }
 
     val projectionLauncher = rememberLauncherForActivityResult(
@@ -229,6 +240,58 @@ private fun RekamLayarRoot(
             permissionsLauncher.launch(needed.toTypedArray())
         } else {
             launchScreenCapturePrompt()
+        }
+    }
+
+    // Storage Access Framework folder picker for SD Card / USB / External SSD
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+                viewModel.setCustomSafFolder(treeUri.toString())
+            } catch (_: Exception) {
+                viewModel.notifyMessage(context.getString(R.string.msg_storage_saf_error))
+            }
+        }
+    }
+
+    // Overlay permission launcher for the semi-transparent auto-hide floating bubble
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (FloatingBubbleService.canDrawOverlays(context)) {
+            viewModel.setFloatingBubbleEnabled(true)
+        } else {
+            viewModel.setFloatingBubbleEnabled(false)
+            viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
+        }
+    }
+
+    fun toggleFloatingBubble(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setFloatingBubbleEnabled(false)
+            return
+        }
+        if (FloatingBubbleService.canDrawOverlays(context)) {
+            viewModel.setFloatingBubbleEnabled(true)
+        } else {
+            viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                try {
+                    overlayPermissionLauncher.launch(intent)
+                } catch (_: Exception) {
+                    viewModel.setFloatingBubbleEnabled(false)
+                }
+            } else {
+                viewModel.setFloatingBubbleEnabled(true)
+            }
         }
     }
 
@@ -433,9 +496,12 @@ private fun RekamLayarRoot(
                             selectedFilter = selectedFilter,
                             selectedSort = selectedSort,
                             storageInfo = storageInfo,
+                            availableVolumes = availableVolumes,
                             viewModel = viewModel,
                             onStartRecord = ::requestStartRecording,
+                            onToggleFloatingBubble = ::toggleFloatingBubble,
                             onRequestAddQsTile = ::requestAddQuickSettingsTile,
+                            onPickCustomSafFolder = { safFolderLauncher.launch(null) },
                             onShareRecording = ::shareRecording,
                             onPlayRecording = { playingRecordingId = it.id },
                             onEditRecording = viewModel::openEditorForRecording,
@@ -455,9 +521,12 @@ private fun RekamLayarRoot(
                     selectedFilter = selectedFilter,
                     selectedSort = selectedSort,
                     storageInfo = storageInfo,
+                    availableVolumes = availableVolumes,
                     viewModel = viewModel,
                     onStartRecord = ::requestStartRecording,
+                    onToggleFloatingBubble = ::toggleFloatingBubble,
                     onRequestAddQsTile = ::requestAddQuickSettingsTile,
+                    onPickCustomSafFolder = { safFolderLauncher.launch(null) },
                     onShareRecording = ::shareRecording,
                     onPlayRecording = { playingRecordingId = it.id },
                     onEditRecording = viewModel::openEditorForRecording,
@@ -494,9 +563,12 @@ private fun TabContent(
     selectedFilter: com.example.ui.RecordingFilter,
     selectedSort: com.example.ui.RecordingSort,
     storageInfo: com.example.data.local.StorageInfo,
+    availableVolumes: List<com.example.data.local.DetectedStorageVolume>,
     viewModel: MainViewModel,
     onStartRecord: () -> Unit,
+    onToggleFloatingBubble: (Boolean) -> Unit,
     onRequestAddQsTile: () -> Unit,
+    onPickCustomSafFolder: () -> Unit,
     onShareRecording: (RecordingEntity) -> Unit,
     onPlayRecording: (RecordingEntity) -> Unit,
     onEditRecording: (RecordingEntity) -> Unit,
@@ -545,6 +617,7 @@ private fun TabContent(
         AppTab.SETTINGS -> SettingsScreen(
             settings = settings,
             storageInfo = storageInfo,
+            availableVolumes = availableVolumes,
             totalRecordingsCount = allRecordings.size,
             onSelectResolution = viewModel::setResolution,
             onSelectFps = viewModel::setFps,
@@ -554,7 +627,12 @@ private fun TabContent(
             onSelectCountdown = viewModel::setCountdownSeconds,
             onToggleAutoExport = viewModel::setAutoExportToGallery,
             onToggleEditBeforeSave = viewModel::setEditBeforeSave,
+            onToggleFloatingBubble = onToggleFloatingBubble,
+            onSelectFloatingBubbleAlpha = viewModel::setFloatingBubbleAlpha,
             onRequestAddQsTile = onRequestAddQsTile,
+            onSelectStorageVolume = viewModel::selectStorageVolume,
+            onPickCustomSafFolder = onPickCustomSafFolder,
+            onRefreshStorageVolumes = viewModel::refreshStorage,
             onClearAllRecordings = viewModel::deleteAllRecordings,
             contentPadding = contentPadding
         )

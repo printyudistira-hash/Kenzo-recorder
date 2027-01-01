@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import com.example.data.local.StorageVolumeHelper
+
 enum class VideoResolution(val label: String, val shortLabel: String, val maxShortSide: Int?) {
     NATIVE("Asli Perangkat", "Asli", null),
     P1080("1080p Full HD", "1080p", 1080),
@@ -49,6 +51,10 @@ data class RecorderSettings(
     val audioSource: AudioSourceOption = AudioSourceOption.MIC,
     val countdownSeconds: Int = 3,
     val orientation: CaptureOrientation = CaptureOrientation.AUTO,
-    val autoExportToGallery: Boolean = false,
-    val editBeforeSave: Boolean = true
+    val autoExportToGallery: Boolean = true,
+    val editBeforeSave: Boolean = true,
+    val storageVolumeId: String = StorageVolumeHelper.DEFAULT_VOLUME_ID,
+    val customStorageTreeUri: String? = null,
+    val floatingBubbleEnabled: Boolean = false,
+    val floatingBubbleAlpha: Float = 0.5f
 )

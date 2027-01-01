@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -112,32 +113,33 @@ fun PreSaveEditScreen(
         if (isExisting) onDiscard() else showDiscardConfirm = true
     }
 
+    val context = LocalContext.current
+    val sourceUriKey = draft.sourceUri.toString()
+
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
     var isPlaying by remember { mutableStateOf(true) }
-    var totalDurationMs by remember(draft.file.absolutePath) {
+    var totalDurationMs by remember(sourceUriKey) {
         mutableIntStateOf(draft.durationMs.toInt().coerceAtLeast(1000))
     }
     var currentPosMs by remember { mutableIntStateOf(0) }
 
     var fileName by remember(draft.suggestedName) {
-        mutableStateOf(
-            if (isExisting) "${draft.suggestedName}_edit" else draft.suggestedName
-        )
+        mutableStateOf(draft.suggestedName)
     }
-    var trimStartFraction by remember(draft.file.absolutePath) { mutableFloatStateOf(0f) }
-    var trimEndFraction by remember(draft.file.absolutePath) { mutableFloatStateOf(1f) }
-    var removeAudio by remember(draft.file.absolutePath) { mutableStateOf(false) }
-    var copyToGallery by remember(initialCopyToGallery) { mutableStateOf(initialCopyToGallery) }
+    var trimStartFraction by remember(sourceUriKey) { mutableFloatStateOf(0f) }
+    var trimEndFraction by remember(sourceUriKey) { mutableFloatStateOf(1f) }
+    var removeAudio by remember(sourceUriKey) { mutableStateOf(false) }
+    var copyToGallery by remember(initialCopyToGallery) { mutableStateOf(true) }
 
-    var thumbnails by remember(draft.file.absolutePath) { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var thumbnails by remember(sourceUriKey) { mutableStateOf<List<Bitmap>>(emptyList()) }
 
     val trimStartMs = (trimStartFraction * totalDurationMs).toLong()
     val trimEndMs = (trimEndFraction * totalDurationMs).toLong().coerceAtLeast(trimStartMs + 500L)
     val resultDurationMs = (trimEndMs - trimStartMs).coerceAtLeast(0L)
 
-    LaunchedEffect(draft.file.absolutePath) {
-        thumbnails = VideoTrimmer.extractThumbnailStrip(draft.file, frameCount = 8)
+    LaunchedEffect(sourceUriKey) {
+        thumbnails = VideoTrimmer.extractThumbnailStrip(context, draft.sourceUri, frameCount = 8)
     }
 
     // Apply live mute preview whenever toggle changes
@@ -287,7 +289,7 @@ fun PreSaveEditScreen(
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
-                                setVideoURI(Uri.fromFile(draft.file))
+                                setVideoURI(draft.sourceUri)
                                 setOnPreparedListener { mp ->
                                     mediaPlayerRef = mp
                                     mp.isLooping = false
@@ -609,12 +611,18 @@ fun PreSaveEditScreen(
                                 contentDescription = null,
                                 tint = ElectricCyan
                             )
-                            Text(
-                                text = stringResource(R.string.editor_copy_gallery),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.editor_copy_gallery),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.editor_replace_notice),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Switch(
                                 checked = copyToGallery,
                                 onCheckedChange = { copyToGallery = it },

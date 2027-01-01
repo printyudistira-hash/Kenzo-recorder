@@ -488,12 +488,12 @@ fun StudioScreen(
                             )
                             Column {
                                 Text(
-                                    text = stringResource(R.string.label_free_storage),
+                                    text = storageInfo.activeLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = Formatters.formatFileSize(storageInfo.freeBytes),
+                                    text = "${stringResource(R.string.label_free_storage)}: ${Formatters.formatFileSize(storageInfo.freeBytes)}",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )

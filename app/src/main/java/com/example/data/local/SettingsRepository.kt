@@ -32,6 +32,10 @@ class SettingsRepository(private val context: Context) {
         val ORIENTATION = stringPreferencesKey("orientation")
         val AUTO_EXPORT = booleanPreferencesKey("auto_export_gallery")
         val EDIT_BEFORE_SAVE = booleanPreferencesKey("edit_before_save")
+        val STORAGE_VOLUME_ID = stringPreferencesKey("storage_volume_id")
+        val CUSTOM_STORAGE_TREE_URI = stringPreferencesKey("custom_storage_tree_uri")
+        val FLOATING_BUBBLE_ENABLED = booleanPreferencesKey("floating_bubble_enabled")
+        val FLOATING_BUBBLE_ALPHA = androidx.datastore.preferences.core.floatPreferencesKey("floating_bubble_alpha")
     }
 
     val settings: Flow<RecorderSettings> = context.recorderDataStore.data.map { prefs ->
@@ -57,8 +61,13 @@ class SettingsRepository(private val context: Context) {
             CaptureOrientation.entries.firstOrNull { it.name == name }
         } ?: CaptureOrientation.AUTO
 
-        val autoExport = prefs[Keys.AUTO_EXPORT] ?: false
+        // Default to true so every recording is saved straight to Gallery
+        val autoExport = prefs[Keys.AUTO_EXPORT] ?: true
         val editBeforeSave = prefs[Keys.EDIT_BEFORE_SAVE] ?: true
+        val storageVolumeId = prefs[Keys.STORAGE_VOLUME_ID] ?: StorageVolumeHelper.DEFAULT_VOLUME_ID
+        val customTreeUri = prefs[Keys.CUSTOM_STORAGE_TREE_URI]
+        val floatingBubbleEnabled = prefs[Keys.FLOATING_BUBBLE_ENABLED] ?: false
+        val floatingBubbleAlpha = (prefs[Keys.FLOATING_BUBBLE_ALPHA] ?: 0.5f).coerceIn(0.2f, 0.9f)
 
         RecorderSettings(
             resolution = resolution,
@@ -68,7 +77,11 @@ class SettingsRepository(private val context: Context) {
             countdownSeconds = countdown,
             orientation = orientation,
             autoExportToGallery = autoExport,
-            editBeforeSave = editBeforeSave
+            editBeforeSave = editBeforeSave,
+            storageVolumeId = storageVolumeId,
+            customStorageTreeUri = customTreeUri,
+            floatingBubbleEnabled = floatingBubbleEnabled,
+            floatingBubbleAlpha = floatingBubbleAlpha
         )
     }
 
@@ -102,5 +115,22 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setEditBeforeSave(enabled: Boolean) {
         context.recorderDataStore.edit { it[Keys.EDIT_BEFORE_SAVE] = enabled }
+    }
+
+    suspend fun setStorageVolume(volumeId: String, treeUri: String? = null) {
+        context.recorderDataStore.edit {
+            it[Keys.STORAGE_VOLUME_ID] = volumeId
+            if (volumeId == StorageVolumeHelper.CUSTOM_SAF_ID && treeUri != null) {
+                it[Keys.CUSTOM_STORAGE_TREE_URI] = treeUri
+            }
+        }
+    }
+
+    suspend fun setFloatingBubbleEnabled(enabled: Boolean) {
+        context.recorderDataStore.edit { it[Keys.FLOATING_BUBBLE_ENABLED] = enabled }
+    }
+
+    suspend fun setFloatingBubbleAlpha(alpha: Float) {
+        context.recorderDataStore.edit { it[Keys.FLOATING_BUBBLE_ALPHA] = alpha.coerceIn(0.2f, 0.9f) }
     }
 }

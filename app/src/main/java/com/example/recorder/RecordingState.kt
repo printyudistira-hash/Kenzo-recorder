@@ -1,5 +1,6 @@
 package com.example.recorder
 
+import android.net.Uri
 import com.example.data.local.RecordingEntity
 import com.example.data.model.AudioSourceOption
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,7 +21,8 @@ enum class RecordingPhase {
 }
 
 data class PendingRecordingDraft(
-    val file: File,
+    val sourceUri: Uri,
+    val localTempFile: File?,
     val suggestedName: String,
     val durationMs: Long,
     val width: Int,

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.media.MediaPlayer
-import android.net.Uri
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +36,7 @@ import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay5
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,7 +75,6 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.SignalCrimson
 import com.example.util.Formatters
 import kotlinx.coroutines.delay
-import java.io.File
 
 @Composable
 fun VideoPlayerScreen(
@@ -89,7 +88,10 @@ fun VideoPlayerScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val fileExists = remember(recording.filePath) { File(recording.filePath).exists() }
+    val mediaUri = remember(recording.id, recording.filePath, recording.galleryUri, recording.safUri) {
+        recording.resolveMediaUri()
+    }
+    val fileExists = mediaUri != null
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -100,6 +102,10 @@ fun VideoPlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) { context as? android.app.Activity }
+    var isForcedLandscape by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -112,6 +118,7 @@ fun VideoPlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             try {
                 videoViewRef?.stopPlayback()
             } catch (_: Exception) {
@@ -140,32 +147,34 @@ fun VideoPlayerScreen(
                 controlsVisible = !controlsVisible
             }
     ) {
-        if (fileExists) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        setVideoURI(Uri.fromFile(File(recording.filePath)))
-                        setOnPreparedListener { mp ->
-                            mediaPlayerRef = mp
-                            mp.isLooping = false
-                            val vol = if (isMuted) 0f else 1f
-                            mp.setVolume(vol, vol)
-                            totalDurationMs = mp.duration.coerceAtLeast(1)
-                            start()
-                            isPlaying = true
+        if (mediaUri != null) {
+            androidx.compose.runtime.key(mediaUri) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            setVideoURI(mediaUri)
+                            setOnPreparedListener { mp ->
+                                mediaPlayerRef = mp
+                                mp.isLooping = false
+                                val vol = if (isMuted) 0f else 1f
+                                mp.setVolume(vol, vol)
+                                totalDurationMs = mp.duration.coerceAtLeast(1)
+                                start()
+                                isPlaying = true
+                            }
+                            setOnCompletionListener {
+                                isPlaying = false
+                                currentPosMs = totalDurationMs
+                                controlsVisible = true
+                            }
+                            videoViewRef = this
                         }
-                        setOnCompletionListener {
-                            isPlaying = false
-                            currentPosMs = totalDurationMs
-                            controlsVisible = true
-                        }
-                        videoViewRef = this
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .align(Alignment.Center)
-            )
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .align(Alignment.Center)
+                )
+            }
         } else {
             Text(
                 text = stringResource(R.string.msg_file_missing),
@@ -221,6 +230,23 @@ fun VideoPlayerScreen(
                             text = "${recording.width}×${recording.height} • ${recording.fps} FPS • ${Formatters.formatFileSize(recording.fileSizeBytes)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = ElectricCyan
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            isForcedLandscape = !isForcedLandscape
+                            activity?.requestedOrientation = if (isForcedLandscape) {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                            }
+                        },
+                        modifier = Modifier.testTag("player_rotate_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ScreenRotation,
+                            contentDescription = "Putar layar",
+                            tint = if (isForcedLandscape) ElectricCyan else Color.White
                         )
                     }
                     IconButton(

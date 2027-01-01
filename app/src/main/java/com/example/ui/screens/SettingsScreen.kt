@@ -21,17 +21,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,7 +69,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.local.DetectedStorageVolume
 import com.example.data.local.StorageInfo
+import com.example.data.local.StorageKind
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
@@ -74,13 +84,14 @@ import com.example.ui.theme.SignalCrimson
 import com.example.util.Formatters
 
 private enum class SettingsPicker {
-    NONE, RESOLUTION, FPS, BITRATE, ORIENTATION, AUDIO, COUNTDOWN
+    NONE, RESOLUTION, FPS, BITRATE, ORIENTATION, AUDIO, COUNTDOWN, BUBBLE_OPACITY
 }
 
 @Composable
 fun SettingsScreen(
     settings: RecorderSettings,
     storageInfo: StorageInfo,
+    availableVolumes: List<DetectedStorageVolume>,
     totalRecordingsCount: Int,
     onSelectResolution: (VideoResolution) -> Unit,
     onSelectFps: (VideoFps) -> Unit,
@@ -90,7 +101,12 @@ fun SettingsScreen(
     onSelectCountdown: (Int) -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
     onToggleEditBeforeSave: (Boolean) -> Unit,
+    onToggleFloatingBubble: (Boolean) -> Unit,
+    onSelectFloatingBubbleAlpha: (Float) -> Unit,
     onRequestAddQsTile: () -> Unit,
+    onSelectStorageVolume: (DetectedStorageVolume) -> Unit,
+    onPickCustomSafFolder: () -> Unit,
+    onRefreshStorageVolumes: () -> Unit,
     onClearAllRecordings: () -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -285,6 +301,177 @@ fun SettingsScreen(
                         )
                     }
                 }
+                SettingsDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleFloatingBubble(!settings.floatingBubbleEnabled) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("setting_floating_bubble_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    SettingsIconBox(icon = Icons.Filled.RadioButtonChecked, tint = SignalCrimson)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.floating_bubble_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.floating_bubble_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.floatingBubbleEnabled,
+                        onCheckedChange = onToggleFloatingBubble,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.background,
+                            checkedTrackColor = ElectricCyan
+                        )
+                    )
+                }
+                if (settings.floatingBubbleEnabled) {
+                    SettingsDivider()
+                    val opacityText = when {
+                        settings.floatingBubbleAlpha <= 0.35f -> stringResource(R.string.floating_bubble_opacity_30)
+                        settings.floatingBubbleAlpha >= 0.65f -> stringResource(R.string.floating_bubble_opacity_75)
+                        else -> stringResource(R.string.floating_bubble_opacity_50)
+                    }
+                    SettingsValueRow(
+                        icon = Icons.Filled.Opacity,
+                        iconTint = AmberPause,
+                        title = stringResource(R.string.floating_bubble_opacity_title),
+                        value = opacityText,
+                        testTag = "setting_floating_bubble_opacity",
+                        onClick = { activePicker = SettingsPicker.BUBBLE_OPACITY }
+                    )
+                }
+            }
+
+            // Storage Location Selector Group
+            SettingsGroup(title = stringResource(R.string.storage_location_title)) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.storage_location_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onRefreshStorageVolumes,
+                            modifier = Modifier.testTag("storage_refresh_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.storage_refresh),
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(
+                                text = stringResource(R.string.storage_refresh),
+                                color = ElectricCyan,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    availableVolumes.forEach { volume ->
+                        val isSelected = volume.id == settings.storageVolumeId
+                        val icon = when (volume.kind) {
+                            StorageKind.INTERNAL -> Icons.Filled.PhoneAndroid
+                            StorageKind.SD_CARD -> Icons.Filled.SdStorage
+                            StorageKind.EXTERNAL_USB -> Icons.Filled.Usb
+                            StorageKind.CUSTOM_SAF -> Icons.Filled.FolderOpen
+                        }
+                        SettingsDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (volume.directoryPath == null && volume.treeUri == null) {
+                                        onPickCustomSafFolder()
+                                    } else {
+                                        onSelectStorageVolume(volume)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("storage_volume_${volume.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            SettingsIconBox(
+                                icon = icon,
+                                tint = if (isSelected) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = volume.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isSelected) ElectricCyan else MaterialTheme.colorScheme.onSurface
+                                )
+                                val spaceText = if (volume.totalBytes > 0L) {
+                                    "Tersedia ${Formatters.formatFileSize(volume.freeBytes)} / ${Formatters.formatFileSize(volume.totalBytes)}"
+                                } else {
+                                    volume.subtitle
+                                }
+                                Text(
+                                    text = spaceText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Dipilih",
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onPickCustomSafFolder)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("storage_pick_saf_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        SettingsIconBox(icon = Icons.Filled.FolderOpen, tint = AmberPause)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.storage_pick_custom_folder),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.storage_pick_custom_desc),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             // Storage Group
@@ -432,6 +619,27 @@ fun SettingsScreen(
             },
             onDismiss = { activePicker = SettingsPicker.NONE }
         )
+        SettingsPicker.BUBBLE_OPACITY -> {
+            val opacityOptions = listOf(0.3f, 0.5f, 0.75f)
+            val currentNearest = opacityOptions.minByOrNull { kotlin.math.abs(it - settings.floatingBubbleAlpha) } ?: 0.5f
+            SingleChoiceDialog(
+                title = stringResource(R.string.floating_bubble_opacity_title),
+                options = opacityOptions,
+                selected = currentNearest,
+                labelProvider = { value ->
+                    when {
+                        value <= 0.35f -> "30% (Sangat Transparan)"
+                        value >= 0.65f -> "75% (Cukup Jelas)"
+                        else -> "50% (Semi-Transparan)"
+                    }
+                },
+                onSelect = {
+                    onSelectFloatingBubbleAlpha(it)
+                    activePicker = SettingsPicker.NONE
+                },
+                onDismiss = { activePicker = SettingsPicker.NONE }
+            )
+        }
         SettingsPicker.NONE -> Unit
     }
 

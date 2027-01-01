@@ -16,6 +16,7 @@ import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -23,12 +24,14 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.RekamLayarApp
+import com.example.data.local.StorageVolumeHelper
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
 import com.example.data.model.VideoBitrate
@@ -161,6 +164,9 @@ class ScreenRecordService : Service() {
             appContainer().sessionStateHolder.emitNotice(getString(R.string.msg_internal_audio_fallback))
             effectiveAudio = if (micGranted) AudioSourceOption.MIC else AudioSourceOption.NONE
         }
+
+        // Ensure floating overlay is completely detached before any screen frame is captured
+        FloatingBubbleService.hideImmediately(this)
 
         val useMicFgs = effectiveAudio.usesMicrophoneServiceType && micGranted
         startServiceInForeground(paused = false, elapsedMs = 0L, includeMicrophoneType = useMicFgs)
@@ -358,7 +364,12 @@ class ScreenRecordService : Service() {
                 null
             }
             val editFirst = currentSettings?.editBeforeSave ?: true
-            val autoExport = currentSettings?.autoExportToGallery ?: false
+            val autoExport = currentSettings?.autoExportToGallery ?: true
+            val activeVolume = StorageVolumeHelper.resolveActiveVolume(
+                context = this@ScreenRecordService,
+                selectedVolumeId = currentSettings?.storageVolumeId ?: StorageVolumeHelper.DEFAULT_VOLUME_ID,
+                savedSafUri = currentSettings?.customStorageTreeUri
+            )
 
             if (fileToSave != null && fileToSave.exists() && fileToSave.length() > 0L) {
                 if (editFirst) {
@@ -389,7 +400,8 @@ class ScreenRecordService : Service() {
 
                     appContainer().sessionStateHolder.setPendingDraft(
                         PendingRecordingDraft(
-                            file = fileToSave,
+                            sourceUri = Uri.fromFile(fileToSave),
+                            localTempFile = fileToSave,
                             suggestedName = fileToSave.nameWithoutExtension,
                             durationMs = durationMs.coerceAtLeast(1000L),
                             width = actualWidth,
@@ -408,7 +420,8 @@ class ScreenRecordService : Service() {
                         fps = savedFps,
                         audioSource = savedAudio,
                         fallbackDurationMs = finalElapsedMs,
-                        autoExportToGallery = autoExport
+                        autoExportToGallery = autoExport,
+                        targetVolume = activeVolume
                     )
                     if (savedEntity != null) {
                         appContainer().sessionStateHolder.emitSaved(savedEntity)
@@ -483,6 +496,9 @@ class ScreenRecordService : Service() {
         val metrics = DisplayMetrics()
         val displayManager = getSystemService(DisplayManager::class.java)
         val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        val rotation = display?.rotation ?: Surface.ROTATION_0
+        val isRotated = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val wm = getSystemService(WindowManager::class.java)
             val bounds = wm.maximumWindowMetrics.bounds
@@ -495,6 +511,13 @@ class ScreenRecordService : Service() {
             if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
                 metrics.setTo(resources.displayMetrics)
             }
+        }
+
+        // Guard against services returning natural portrait bounds when the display is rotated to landscape
+        if (isRotated && metrics.heightPixels > metrics.widthPixels) {
+            val tmp = metrics.widthPixels
+            metrics.widthPixels = metrics.heightPixels
+            metrics.heightPixels = tmp
         }
         return metrics
     }

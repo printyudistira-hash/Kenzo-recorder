@@ -144,8 +144,9 @@
     <string name="editor_mute_desc">Hapus jalur suara dari video yang disimpan.</string>
     <string name="editor_copy_gallery">Salin juga ke Galeri (Movies/Kenzo Recorder)</string>
     <string name="editor_discard">Buang</string>
-    <string name="editor_save">Simpan Video</string>
-    <string name="editor_save_copy">Simpan Salinan</string>
+    <string name="editor_save">Simpan ke Galeri</string>
+    <string name="editor_save_copy">Simpan &amp; Hapus Asli</string>
+    <string name="editor_replace_notice">Hasil edit akan disimpan ke Galeri dan video asli otomatis dihapus.</string>
     <string name="editor_saving">Memproses video…</string>
     <string name="editor_discard_title">Buang Rekaman Ini?</string>
     <string name="editor_discard_desc">Hasil rekaman yang belum disimpan ini akan dihapus permanen.</string>
@@ -156,4 +157,33 @@
     <string name="studio_edit_badge">Edit Dulu</string>
     <string name="studio_qs_prompt">Tambah tombol Rekam ke Panel Cepat</string>
     <string name="studio_qs_prompt_sub">Mulai &amp; hentikan rekaman dari atas layar</string>
+
+    <!-- Storage location selector -->
+    <string name="storage_location_title">Lokasi Penyimpanan</string>
+    <string name="storage_location_desc">Pilih tempat menyimpan seluruh video rekaman dari penyimpanan yang terdeteksi (Internal, Kartu SD, atau SSD Eksternal).</string>
+    <string name="storage_refresh">Pindai Ulang</string>
+    <string name="storage_pick_custom_folder">Pilih Folder / SSD Eksternal (SAF)</string>
+    <string name="storage_pick_custom_desc">Arahkan ke folder di Kartu SD atau USB/SSD eksternal.</string>
+    <string name="msg_storage_changed">Lokasi penyimpanan diubah ke: %1$s</string>
+    <string name="msg_storage_saf_error">Gagal mengakses folder terpilih. Coba pilih ulang.</string>
+
+    <!-- Floating bubble -->
+    <string name="floating_bubble_title">Tombol Melayang Otomatis</string>
+    <string name="floating_bubble_desc">Tampil semi-transparan di tepi layar dan otomatis menghilang total saat perekaman dimulai agar tidak ikut terekam.</string>
+    <string name="floating_bubble_opacity_title">Transparansi Tombol</string>
+    <string name="floating_bubble_opacity_30">30% (Sangat Transparan)</string>
+    <string name="floating_bubble_opacity_50">50% (Semi-Transparan)</string>
+    <string name="floating_bubble_opacity_75">75% (Cukup Jelas)</string>
+    <string name="floating_bubble_channel_name">Tombol Melayang</string>
+    <string name="floating_bubble_channel_desc">Menjaga tombol kontrol melayang tetap siap saat tidak merekam.</string>
+    <string name="floating_bubble_notif_title">Tombol melayang aktif</string>
+    <string name="floating_bubble_notif_text">Otomatis bersembunyi saat perekaman dimulai.</string>
+    <string name="floating_bubble_action_hide">Sembunyikan</string>
+    <string name="floating_bubble_menu_record">Rekam</string>
+    <string name="floating_bubble_menu_open">Buka</string>
+    <string name="floating_bubble_menu_close">Tutup</string>
+    <string name="msg_overlay_permission_needed">Aktifkan izin \"Tampil di atas aplikasi lain\" untuk menggunakan tombol melayang.</string>
+    <string name="msg_floating_bubble_on">Tombol melayang aktif &amp; otomatis sembunyi saat merekam.</string>
+    <string name="msg_floating_bubble_off">Tombol melayang dinonaktifkan.</string>
+    <string name="studio_bubble_badge">Melayang</string>
 </resources>
