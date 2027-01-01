@@ -186,4 +186,20 @@
     <string name="msg_floating_bubble_on">Tombol melayang aktif &amp; otomatis sembunyi saat merekam.</string>
     <string name="msg_floating_bubble_off">Tombol melayang dinonaktifkan.</string>
     <string name="studio_bubble_badge">Melayang</string>
+
+    <!-- Quick record countdown & post-record popup -->
+    <string name="countdown_tap_cancel">Ketuk untuk batal</string>
+    <string name="popup_recording_finished">Rekaman Selesai</string>
+    <string name="popup_action_save">Simpan</string>
+    <string name="popup_action_share">Bagikan</string>
+    <string name="popup_action_edit">Edit</string>
+    <string name="popup_action_discard">Buang</string>
+    <string name="popup_share_autosave_hint">Klik Bagikan akan otomatis menyimpan rekaman terlebih dahulu.</string>
+    <string name="popup_saved_and_sharing">Rekaman disimpan. Membuka menu Bagikan…</string>
+    <string name="popup_saving">Menyimpan rekaman…</string>
+    <string name="popup_discard_confirm">Hapus?</string>
+    <string name="notif_completed_title">Rekaman selesai</string>
+    <string name="notif_completed_text">Ketuk untuk Edit, Simpan, atau Bagikan video Anda.</string>
+    <string name="notif_completed_channel_name">Rekaman Selesai</string>
+    <string name="notif_completed_channel_desc">Menampilkan pilihan cepat setelah perekaman layar berhenti.</string>
 </resources>

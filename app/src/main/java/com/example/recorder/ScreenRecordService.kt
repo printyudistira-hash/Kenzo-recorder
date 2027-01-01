@@ -29,6 +29,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.PostRecordPopupActivity
 import com.example.R
 import com.example.RekamLayarApp
 import com.example.data.local.StorageVolumeHelper
@@ -372,61 +373,57 @@ class ScreenRecordService : Service() {
             )
 
             if (fileToSave != null && fileToSave.exists() && fileToSave.length() > 0L) {
-                if (editFirst) {
-                    val retriever = android.media.MediaMetadataRetriever()
-                    var durationMs = finalElapsedMs
-                    var actualWidth = savedWidth
-                    var actualHeight = savedHeight
-                    var hasAudioTrack = hadAudio
-                    try {
-                        retriever.setDataSource(fileToSave.absolutePath)
-                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-                            ?.toLongOrNull()?.takeIf { it > 0L }?.let { durationMs = it }
-                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                            ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualWidth = it }
-                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                            ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualHeight = it }
-                        val audioFlag = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
-                        if (audioFlag != null) {
-                            hasAudioTrack = audioFlag.equals("yes", ignoreCase = true)
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        try {
-                            retriever.release()
-                        } catch (_: Exception) {
-                        }
+                val retriever = android.media.MediaMetadataRetriever()
+                var durationMs = finalElapsedMs
+                var actualWidth = savedWidth
+                var actualHeight = savedHeight
+                var hasAudioTrack = hadAudio
+                try {
+                    retriever.setDataSource(fileToSave.absolutePath)
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.takeIf { it > 0L }?.let { durationMs = it }
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                        ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualWidth = it }
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                        ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualHeight = it }
+                    val audioFlag = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                    if (audioFlag != null) {
+                        hasAudioTrack = audioFlag.equals("yes", ignoreCase = true)
                     }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        retriever.release()
+                    } catch (_: Exception) {
+                    }
+                }
 
-                    appContainer().sessionStateHolder.setPendingDraft(
-                        PendingRecordingDraft(
-                            sourceUri = Uri.fromFile(fileToSave),
-                            localTempFile = fileToSave,
-                            suggestedName = fileToSave.nameWithoutExtension,
-                            durationMs = durationMs.coerceAtLeast(1000L),
-                            width = actualWidth,
-                            height = actualHeight,
-                            fps = savedFps,
-                            audioSourceLabel = savedAudio,
-                            hasAudioTrack = hasAudioTrack,
-                            existingRecordingId = null
-                        )
-                    )
-                } else {
-                    val savedEntity = appContainer().recordingsRepository.registerCompletedRecording(
-                        file = fileToSave,
-                        width = savedWidth,
-                        height = savedHeight,
-                        fps = savedFps,
-                        audioSource = savedAudio,
-                        fallbackDurationMs = finalElapsedMs,
-                        autoExportToGallery = autoExport,
-                        targetVolume = activeVolume
-                    )
-                    if (savedEntity != null) {
-                        appContainer().sessionStateHolder.emitSaved(savedEntity)
-                    } else {
-                        appContainer().sessionStateHolder.emitError(getString(R.string.msg_recording_error, "File kosong"))
+                val draft = PendingRecordingDraft(
+                    sourceUri = Uri.fromFile(fileToSave),
+                    localTempFile = fileToSave,
+                    suggestedName = fileToSave.nameWithoutExtension,
+                    durationMs = durationMs.coerceAtLeast(1000L),
+                    width = actualWidth,
+                    height = actualHeight,
+                    fps = savedFps,
+                    audioSourceLabel = savedAudio,
+                    hasAudioTrack = hasAudioTrack,
+                    existingRecordingId = null
+                )
+
+                val holder = appContainer().sessionStateHolder
+                holder.setPostRecordDraft(draft)
+
+                if (!holder.isMainActivityVisible) {
+                    // Always post a heads-up completion notification with Edit / Save / Share actions
+                    showCompletedPopupNotification(draft)
+                    // Also immediately pop up the compact translucent dialog over whatever screen the user is on
+                    val popupIntent = Intent(this@ScreenRecordService, PostRecordPopupActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    try {
+                        startActivity(popupIntent)
+                    } catch (_: Exception) {
                     }
                 }
             } else {
@@ -552,7 +549,78 @@ class ScreenRecordService : Service() {
                 description = getString(R.string.notif_channel_desc)
                 setShowBadge(false)
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+
+            val completedChannel = NotificationChannel(
+                CHANNEL_COMPLETED_ID,
+                getString(R.string.notif_completed_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = getString(R.string.notif_completed_channel_desc)
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(completedChannel)
+        }
+    }
+
+    private fun showCompletedPopupNotification(draft: PendingRecordingDraft) {
+        val openPopupIntent = Intent(this, PostRecordPopupActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPopupPending = PendingIntent.getActivity(
+            this,
+            601,
+            openPopupIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val savePending = PendingIntent.getActivity(
+            this,
+            602,
+            Intent(this, PostRecordPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_SAVE)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val sharePending = PendingIntent.getActivity(
+            this,
+            603,
+            Intent(this, PostRecordPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_SHARE)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val editPending = PendingIntent.getActivity(
+            this,
+            604,
+            Intent(this, PostRecordPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_EDIT)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_COMPLETED_ID)
+            .setSmallIcon(R.drawable.ic_notif_record)
+            .setContentTitle(getString(R.string.notif_completed_title))
+            .setContentText("${draft.suggestedName} • ${Formatters.formatDuration(draft.durationMs)}")
+            .setContentIntent(openPopupPending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND)
+            .addAction(0, getString(R.string.popup_action_edit), editPending)
+            .addAction(0, getString(R.string.popup_action_save), savePending)
+            .addAction(0, getString(R.string.popup_action_share), sharePending)
+            .build()
+
+        try {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID_COMPLETED, notification)
+        } catch (_: Exception) {
         }
     }
 
@@ -620,7 +688,9 @@ class ScreenRecordService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "rekamlayar_recording_channel"
+        private const val CHANNEL_COMPLETED_ID = "kenzo_completed_channel"
         private const val NOTIFICATION_ID = 4201
+        const val NOTIFICATION_ID_COMPLETED = 4203
 
         const val ACTION_START = "com.example.recorder.ACTION_START"
         const val ACTION_PAUSE = "com.example.recorder.ACTION_PAUSE"

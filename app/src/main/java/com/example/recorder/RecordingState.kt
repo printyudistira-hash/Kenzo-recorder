@@ -57,6 +57,12 @@ class RecordingStateHolder {
     private val _pendingDraft = MutableStateFlow<PendingRecordingDraft?>(null)
     val pendingDraft: StateFlow<PendingRecordingDraft?> = _pendingDraft.asStateFlow()
 
+    private val _postRecordDraft = MutableStateFlow<PendingRecordingDraft?>(null)
+    val postRecordDraft: StateFlow<PendingRecordingDraft?> = _postRecordDraft.asStateFlow()
+
+    @Volatile
+    var isMainActivityVisible: Boolean = false
+
     private val _events = MutableSharedFlow<RecorderEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<RecorderEvent> = _events.asSharedFlow()
 
@@ -112,6 +118,22 @@ class RecordingStateHolder {
 
     fun clearPendingDraft() {
         _pendingDraft.value = null
+    }
+
+    fun setPostRecordDraft(draft: PendingRecordingDraft?) {
+        _postRecordDraft.value = draft
+    }
+
+    fun promotePostRecordToEditor(): PendingRecordingDraft? {
+        val draft = _postRecordDraft.value ?: return null
+        _postRecordDraft.value = null
+        _pendingDraft.value = draft
+        _events.tryEmit(RecorderEvent.ReadyToEdit(draft))
+        return draft
+    }
+
+    fun clearPostRecordDraft() {
+        _postRecordDraft.value = null
     }
 
     fun emitSaved(entity: RecordingEntity) {

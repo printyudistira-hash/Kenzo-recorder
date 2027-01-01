@@ -35,6 +35,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.QuickRecordActivity
 import com.example.R
 import com.example.RekamLayarApp
 import kotlinx.coroutines.CoroutineScope
@@ -606,7 +607,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun launchQuickRecord() {
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(this, QuickRecordActivity::class.java).apply {
             action = MainActivity.ACTION_QUICK_RECORD
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }

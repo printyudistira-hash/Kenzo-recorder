@@ -82,9 +82,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val sessionState: StateFlow<RecordingSessionState> = sessionHolder.state
     val pendingDraft: StateFlow<PendingRecordingDraft?> = sessionHolder.pendingDraft
+    val postRecordDraft: StateFlow<PendingRecordingDraft?> = sessionHolder.postRecordDraft
 
     private val _isSavingDraft = MutableStateFlow(false)
     val isSavingDraft: StateFlow<Boolean> = _isSavingDraft.asStateFlow()
+
+    private val _isSavingPostRecord = MutableStateFlow(false)
+    val isSavingPostRecord: StateFlow<Boolean> = _isSavingPostRecord.asStateFlow()
 
     val allRecordings: StateFlow<List<RecordingEntity>> = recordingsRepo.recordings
         .stateIn(
@@ -488,6 +492,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _snackbarMessages.tryEmit(getApplication<Application>().getString(R.string.editor_discarded))
         }
         sessionHolder.clearPendingDraft()
+    }
+
+    fun setMainActivityVisible(visible: Boolean) {
+        sessionHolder.isMainActivityVisible = visible
+    }
+
+    fun editPostRecordDraft() {
+        cancelCompletedNotification()
+        sessionHolder.promotePostRecordToEditor()
+    }
+
+    fun savePostRecordDraft(
+        draft: PendingRecordingDraft,
+        onSavedForShare: ((RecordingEntity) -> Unit)? = null
+    ) {
+        if (_isSavingPostRecord.value) return
+        _isSavingPostRecord.value = true
+        cancelCompletedNotification()
+
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val file = draft.localTempFile
+            if (file == null || !file.exists() || file.length() == 0L) {
+                _isSavingPostRecord.value = false
+                sessionHolder.clearPostRecordDraft()
+                _snackbarMessages.tryEmit(app.getString(R.string.msg_file_missing))
+                return@launch
+            }
+
+            val currentSettings = settings.value
+            val saved = withContext(Dispatchers.IO) {
+                val activeVolume = StorageVolumeHelper.resolveActiveVolume(
+                    app,
+                    currentSettings.storageVolumeId,
+                    currentSettings.customStorageTreeUri
+                )
+                recordingsRepo.registerCompletedRecording(
+                    file = file,
+                    width = draft.width,
+                    height = draft.height,
+                    fps = draft.fps,
+                    audioSource = draft.audioSourceLabel,
+                    fallbackDurationMs = draft.durationMs,
+                    autoExportToGallery = currentSettings.autoExportToGallery,
+                    targetVolume = activeVolume
+                )
+            }
+
+            _isSavingPostRecord.value = false
+            sessionHolder.clearPostRecordDraft()
+            refreshStorage()
+
+            if (saved != null) {
+                if (onSavedForShare != null) {
+                    _snackbarMessages.tryEmit(app.getString(R.string.popup_saved_and_sharing))
+                    onSavedForShare(saved)
+                } else {
+                    _snackbarMessages.tryEmit(app.getString(R.string.msg_recording_saved, saved.displayName))
+                }
+            } else {
+                _snackbarMessages.tryEmit(app.getString(R.string.msg_recording_error, "Gagal menyimpan file"))
+            }
+        }
+    }
+
+    fun discardPostRecordDraft(draft: PendingRecordingDraft) {
+        if (_isSavingPostRecord.value) return
+        cancelCompletedNotification()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                draft.localTempFile?.delete()
+            } catch (_: Exception) {
+            }
+        }
+        sessionHolder.clearPostRecordDraft()
+        _snackbarMessages.tryEmit(getApplication<Application>().getString(R.string.editor_discarded))
+    }
+
+    private fun cancelCompletedNotification() {
+        try {
+            getApplication<Application>()
+                .getSystemService(android.app.NotificationManager::class.java)
+                .cancel(ScreenRecordService.NOTIFICATION_ID_COMPLETED)
+        } catch (_: Exception) {
+        }
     }
 
     fun startWithCountdownAndLaunchService(projection: PendingProjection) {

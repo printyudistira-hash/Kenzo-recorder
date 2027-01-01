@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.example.MainActivity
+import com.example.QuickRecordActivity
 import com.example.R
 import com.example.RekamLayarApp
 import com.example.util.Formatters
@@ -46,8 +46,8 @@ class RecordTileService : TileService() {
                 ScreenRecordService.sendAction(this, ScreenRecordService.ACTION_STOP)
             }
             else -> {
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    action = MainActivity.ACTION_QUICK_RECORD
+                val intent = Intent(this, QuickRecordActivity::class.java).apply {
+                    action = ACTION_QUICK_RECORD
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -112,5 +112,9 @@ class RecordTileService : TileService() {
         stateJob?.cancel()
         scope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val ACTION_QUICK_RECORD = "com.example.ACTION_QUICK_RECORD"
     }
 }

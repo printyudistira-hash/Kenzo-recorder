@@ -9,6 +9,6 @@
         <intent
             android:action="com.example.ACTION_QUICK_RECORD"
             android:targetPackage="com.aistudio.screenrecorder.rklyrz"
-            android:targetClass="com.example.MainActivity" />
+            android:targetClass="com.example.QuickRecordActivity" />
     </shortcut>
 </shortcuts>

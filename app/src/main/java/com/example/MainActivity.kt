@@ -75,6 +75,7 @@ import com.example.recorder.RecordTileService
 import com.example.recorder.RecordingPhase
 import com.example.ui.MainViewModel
 import com.example.ui.PendingProjection
+import com.example.ui.components.PostRecordPopupDialog
 import com.example.ui.screens.PreSaveEditScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
@@ -148,7 +149,9 @@ private fun RekamLayarRoot(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
     val pendingDraft by viewModel.pendingDraft.collectAsStateWithLifecycle()
+    val postRecordDraft by viewModel.postRecordDraft.collectAsStateWithLifecycle()
     val isSavingDraft by viewModel.isSavingDraft.collectAsStateWithLifecycle()
+    val isSavingPostRecord by viewModel.isSavingPostRecord.collectAsStateWithLifecycle()
     val allRecordings by viewModel.allRecordings.collectAsStateWithLifecycle()
     val filteredRecordings by viewModel.filteredRecordings.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -175,13 +178,23 @@ private fun RekamLayarRoot(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshLibraryAndStorage()
-                viewModel.syncFloatingBubbleState()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.setMainActivityVisible(true)
+                    viewModel.refreshLibraryAndStorage()
+                    viewModel.syncFloatingBubbleState()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.setMainActivityVisible(false)
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            viewModel.setMainActivityVisible(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(settings.floatingBubbleEnabled) {
@@ -535,6 +548,23 @@ private fun RekamLayarRoot(
                 )
             }
         }
+    }
+
+    val inlinePopupDraft = postRecordDraft
+    if (inlinePopupDraft != null && activeDraft == null) {
+        PostRecordPopupDialog(
+            draft = inlinePopupDraft,
+            storageLabel = storageInfo.activeLabel,
+            isBusy = isSavingPostRecord,
+            onEdit = { viewModel.editPostRecordDraft() },
+            onSave = { viewModel.savePostRecordDraft(inlinePopupDraft) },
+            onShare = {
+                viewModel.savePostRecordDraft(inlinePopupDraft) { saved ->
+                    shareRecording(saved)
+                }
+            },
+            onDiscard = { viewModel.discardPostRecordDraft(inlinePopupDraft) }
+        )
     }
 
     if (showQsHelpDialog) {
