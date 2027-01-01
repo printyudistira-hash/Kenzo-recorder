@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,14 +61,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.RecordingEntity
 import com.example.data.local.StorageInfo
@@ -78,6 +77,7 @@ import com.example.data.model.VideoResolution
 import com.example.recorder.RecordingPhase
 import com.example.recorder.RecordingSessionState
 import com.example.ui.components.LiveSignalBars
+import com.example.ui.components.LocalThumbnailImage
 import com.example.ui.components.QuickConfigTile
 import com.example.ui.components.SecondaryTransportButton
 import com.example.ui.components.StatusPillBadge
@@ -149,14 +149,9 @@ fun StudioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val logoPreview = if (LocalInspectionMode.current) {
-                        painterResource(R.drawable.ic_kenzo_logo)
-                    } else null
-                    AsyncImage(
-                        model = R.drawable.ic_kenzo_logo,
+                    Image(
+                        painter = painterResource(R.drawable.ic_kenzo_logo),
                         contentDescription = stringResource(R.string.app_name),
-                        placeholder = logoPreview,
-                        error = logoPreview,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
@@ -584,11 +579,19 @@ fun StudioScreen(
                             ) {
                                 val thumbFile = latestRecording.thumbnailPath?.let { File(it) }?.takeIf { it.exists() }
                                 if (thumbFile != null) {
-                                    AsyncImage(
-                                        model = thumbFile,
+                                    LocalThumbnailImage(
+                                        file = thumbFile,
                                         contentDescription = stringResource(R.string.cd_video_thumbnail, latestRecording.displayName),
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        fallback = {
+                                            Icon(
+                                                imageVector = Icons.Filled.VideoLibrary,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
                                     )
                                 } else {
                                     Icon(
@@ -641,9 +644,6 @@ fun StudioScreen(
                 }
             } else {
                 // Subtle decorative studio card before the first recording is captured
-                val previewPainter = if (LocalInspectionMode.current) {
-                    painterResource(R.drawable.img_studio_empty_1798819752442)
-                } else null
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -651,11 +651,9 @@ fun StudioScreen(
                         .clip(MaterialTheme.shapes.large)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
                 ) {
-                    AsyncImage(
-                        model = R.drawable.img_studio_empty_1798819752442,
+                    Image(
+                        painter = painterResource(R.drawable.img_studio_empty_1798819752442),
                         contentDescription = stringResource(R.string.empty_recordings_title),
-                        placeholder = previewPainter,
-                        error = previewPainter,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )

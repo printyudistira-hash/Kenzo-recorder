@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,12 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.DetectedStorageVolume
@@ -520,14 +519,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    val logoPreview = if (LocalInspectionMode.current) {
-                        painterResource(R.drawable.ic_kenzo_logo)
-                    } else null
-                    AsyncImage(
-                        model = R.drawable.ic_kenzo_logo,
+                    Image(
+                        painter = painterResource(R.drawable.ic_kenzo_logo),
                         contentDescription = stringResource(R.string.app_name),
-                        placeholder = logoPreview,
-                        error = logoPreview,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))

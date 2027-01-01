@@ -78,17 +78,39 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
-
-      - name: Prepare APK file
+      - name: Build Minified Release APK
         run: |
-          APK_PATH="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          TMP_KS="/tmp/ci-upload.jks"
+          rm -f "$TMP_KS"
+          keytool -genkeypair -noprompt -keystore "$TMP_KS" \
+            -storepass android -alias upload -keypass android \
+            -keyalg RSA -keysize 2048 -validity 365 \
+            -dname "CN=Kenzo Recorder CI,O=Kenzo,C=ID"
+          KEYSTORE_PATH="$TMP_KS" STORE_PASSWORD=android KEY_PASSWORD=android \
+            ./gradlew :app:assembleRelease --stacktrace
+          rm -f "$TMP_KS"
+
+      - name: Prepare & sign APK with consistent keystore
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
           if [ -z "$APK_PATH" ]; then
             echo "No APK found!"
             exit 1
           fi
-          cp "$APK_PATH" Kenzo-Recorder.apk
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          "$ZIPALIGN" -f -p 4 "$APK_PATH" /tmp/kenzo-aligned.apk
+          "$APKSIGNER" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --out Kenzo-Recorder.apk \
+            /tmp/kenzo-aligned.apk
+          rm -f /tmp/kenzo-aligned.apk
+          "$APKSIGNER" verify --verbose Kenzo-Recorder.apk | head -n 15
           ls -lh Kenzo-Recorder.apk
 
       - name: Upload APK as workflow artifact

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -60,18 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.RecordingEntity
 import com.example.ui.RecordingFilter
 import com.example.ui.RecordingSort
+import com.example.ui.components.LocalThumbnailImage
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.SignalCrimson
@@ -359,11 +359,19 @@ private fun RecordingListCard(
             ) {
                 val thumbFile = item.thumbnailPath?.let { File(it) }?.takeIf { it.exists() }
                 if (thumbFile != null) {
-                    AsyncImage(
-                        model = thumbFile,
+                    LocalThumbnailImage(
+                        file = thumbFile,
                         contentDescription = stringResource(R.string.cd_video_thumbnail, item.displayName),
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            Icon(
+                                imageVector = Icons.Filled.VideoLibrary,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     )
                 } else {
                     Icon(
@@ -536,10 +544,6 @@ private fun EmptyLibraryState(
     ctaLabel: String?,
     onCtaClick: (() -> Unit)?
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_studio_empty_1798819752442)
-    } else null
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -547,11 +551,9 @@ private fun EmptyLibraryState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        AsyncImage(
-            model = R.drawable.img_studio_empty_1798819752442,
+        Image(
+            painter = painterResource(R.drawable.img_studio_empty_1798819752442),
             contentDescription = title,
-            placeholder = previewPainter,
-            error = previewPainter,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
