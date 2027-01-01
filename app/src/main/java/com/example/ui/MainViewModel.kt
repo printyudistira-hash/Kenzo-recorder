@@ -15,9 +15,11 @@ import com.example.data.local.StorageVolumeHelper
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
+import com.example.data.model.RecordingMode
 import com.example.data.model.VideoBitrate
 import com.example.data.model.VideoFps
 import com.example.data.model.VideoResolution
+import com.example.recorder.CameraRecordService
 import com.example.recorder.FloatingBubbleService
 import com.example.recorder.PendingRecordingDraft
 import com.example.recorder.RecorderEvent
@@ -83,6 +85,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val sessionState: StateFlow<RecordingSessionState> = sessionHolder.state
     val pendingDraft: StateFlow<PendingRecordingDraft?> = sessionHolder.pendingDraft
     val postRecordDraft: StateFlow<PendingRecordingDraft?> = sessionHolder.postRecordDraft
+    val lastSavedRecording: StateFlow<RecordingEntity?> = sessionHolder.lastSavedRecording
 
     private val _isSavingDraft = MutableStateFlow(false)
     val isSavingDraft: StateFlow<Boolean> = _isSavingDraft.asStateFlow()
@@ -252,6 +255,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAudioSource(source: AudioSourceOption) {
         viewModelScope.launch { settingsRepo.setAudioSource(source) }
+    }
+
+    fun setRecordingMode(mode: RecordingMode) {
+        viewModelScope.launch { settingsRepo.setRecordingMode(mode) }
+    }
+
+    fun toggleMicQuick() {
+        val next = when (settings.value.audioSource) {
+            AudioSourceOption.NONE -> AudioSourceOption.MIC
+            AudioSourceOption.INTERNAL -> AudioSourceOption.BOTH
+            AudioSourceOption.MIC -> AudioSourceOption.NONE
+            AudioSourceOption.BOTH -> AudioSourceOption.INTERNAL
+        }
+        setAudioSource(next)
+    }
+
+    fun clearLastSavedRecording() {
+        sessionHolder.setLastSavedRecording(null)
     }
 
     fun setCountdownSeconds(seconds: Int) {
@@ -609,6 +630,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startCameraOnlyWithCountdown() {
+        val app = getApplication<Application>()
+        FloatingBubbleService.hideImmediately(app)
+        val currentSettings = settings.value
+        val countdown = currentSettings.countdownSeconds
+        countdownJob?.cancel()
+
+        if (countdown <= 0) {
+            launchCameraRecordingService(currentSettings)
+            return
+        }
+
+        countdownJob = viewModelScope.launch {
+            sessionHolder.startCountdown(countdown)
+            for (remaining in countdown downTo 1) {
+                sessionHolder.updateCountdown(remaining)
+                delay(1000L)
+            }
+            launchCameraRecordingService(settings.value)
+        }
+    }
+
+    private fun launchCameraRecordingService(cfg: RecorderSettings) {
+        val app = getApplication<Application>()
+        val camIntent = Intent(app, CameraRecordService::class.java).apply {
+            action = CameraRecordService.ACTION_START
+            putExtra(ScreenRecordService.EXTRA_RESOLUTION, cfg.resolution.name)
+            putExtra(ScreenRecordService.EXTRA_FPS, cfg.fps.value)
+            putExtra(ScreenRecordService.EXTRA_BITRATE, cfg.bitrate.name)
+            putExtra(ScreenRecordService.EXTRA_AUDIO_SOURCE, cfg.audioSource.name)
+        }
+        ContextCompat.startForegroundService(app, camIntent)
+    }
+
     private fun launchRecordingService(projection: PendingProjection, cfg: RecorderSettings) {
         val app = getApplication<Application>()
         val serviceIntent = Intent(app, ScreenRecordService::class.java).apply {
@@ -620,6 +675,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(ScreenRecordService.EXTRA_BITRATE, cfg.bitrate.name)
             putExtra(ScreenRecordService.EXTRA_AUDIO_SOURCE, cfg.audioSource.name)
             putExtra(ScreenRecordService.EXTRA_ORIENTATION, cfg.orientation.name)
+            putExtra(ScreenRecordService.EXTRA_RECORDING_MODE, cfg.recordingMode.name)
         }
         ContextCompat.startForegroundService(app, serviceIntent)
     }
@@ -636,6 +692,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun stopRecording() {
         val app = getApplication<Application>()
         ScreenRecordService.sendAction(app, ScreenRecordService.ACTION_STOP)
+        CameraRecordService.sendStop(app)
     }
 
     fun renameRecording(item: RecordingEntity, newName: String) {

@@ -9,6 +9,7 @@
 -keep class com.example.QuickRecordActivity { *; }
 -keep class com.example.PostRecordPopupActivity { *; }
 -keep class com.example.recorder.ScreenRecordService { *; }
+-keep class com.example.recorder.CameraRecordService { *; }
 -keep class com.example.recorder.FloatingBubbleService { *; }
 -keep class com.example.recorder.RecordTileService { *; }
 

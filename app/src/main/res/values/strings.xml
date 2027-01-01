@@ -202,4 +202,25 @@
     <string name="notif_completed_text">Ketuk untuk Edit, Simpan, atau Bagikan video Anda.</string>
     <string name="notif_completed_channel_name">Rekaman Selesai</string>
     <string name="notif_completed_channel_desc">Menampilkan pilihan cepat setelah perekaman layar berhenti.</string>
+
+    <!-- Glassmorphism Popups & Modes -->
+    <string name="popup1_title">Screen Recorder</string>
+    <string name="mode_screen_and_cam">Screen + Cam</string>
+    <string name="mode_screen_only">Screen Only</string>
+    <string name="mode_cam_only">Cam Only</string>
+    <string name="action_start_recording_en">Start Recording</string>
+    <string name="popup2_title">Rekaman Selesai!</string>
+    <string name="popup2_subtitle_gallery">Video tersimpan di galeri</string>
+    <string name="popup2_subtitle_custom">Tersimpan di %1$s</string>
+    <string name="popup2_action_open_gallery">Buka Galeri</string>
+    <string name="cd_popup_minimize">Perkecil</string>
+    <string name="cd_popup_settings">Pengaturan</string>
+    <string name="cd_popup_close">Tutup</string>
+    <string name="cd_popup_drag_handle">Geser popup</string>
+    <string name="cd_toggle_mic">Aktifkan atau bisukan mikrofon</string>
+    <string name="msg_camera_permission_needed">Izin kamera diperlukan untuk mode Screen + Cam dan Cam Only.</string>
+    <string name="msg_camera_unavailable">Kamera tidak tersedia pada perangkat ini.</string>
+    <string name="action_open_floating_popup">Buka Popup Kontrol</string>
+    <string name="studio_open_floating_popup">Buka Popup Melayang</string>
+    <string name="studio_popup_chip">Popup</string>
 </resources>

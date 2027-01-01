@@ -44,6 +44,18 @@ enum class CaptureOrientation(val label: String, val shortLabel: String) {
     LANDSCAPE("Lanskap", "Lanskap")
 }
 
+enum class RecordingMode(val label: String, val shortLabel: String) {
+    SCREEN_AND_CAM("Screen + Cam", "Screen + Cam"),
+    SCREEN_ONLY("Screen Only", "Screen Only"),
+    CAMERA_ONLY("Cam Only", "Cam Only");
+
+    val requiresCamera: Boolean
+        get() = this == SCREEN_AND_CAM || this == CAMERA_ONLY
+
+    val requiresScreenCapture: Boolean
+        get() = this == SCREEN_AND_CAM || this == SCREEN_ONLY
+}
+
 data class RecorderSettings(
     val resolution: VideoResolution = VideoResolution.P1080,
     val fps: VideoFps = VideoFps.FPS_30,
@@ -52,9 +64,10 @@ data class RecorderSettings(
     val countdownSeconds: Int = 3,
     val orientation: CaptureOrientation = CaptureOrientation.AUTO,
     val autoExportToGallery: Boolean = true,
-    val editBeforeSave: Boolean = true,
+    val editBeforeSave: Boolean = false,
     val storageVolumeId: String = StorageVolumeHelper.DEFAULT_VOLUME_ID,
     val customStorageTreeUri: String? = null,
     val floatingBubbleEnabled: Boolean = false,
-    val floatingBubbleAlpha: Float = 0.5f
+    val floatingBubbleAlpha: Float = 0.5f,
+    val recordingMode: RecordingMode = RecordingMode.SCREEN_ONLY
 )

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
 import com.example.data.model.RecorderSettings
+import com.example.data.model.RecordingMode
 import com.example.data.model.VideoBitrate
 import com.example.data.model.VideoFps
 import com.example.data.model.VideoResolution
@@ -36,6 +37,7 @@ class SettingsRepository(private val context: Context) {
         val CUSTOM_STORAGE_TREE_URI = stringPreferencesKey("custom_storage_tree_uri")
         val FLOATING_BUBBLE_ENABLED = booleanPreferencesKey("floating_bubble_enabled")
         val FLOATING_BUBBLE_ALPHA = androidx.datastore.preferences.core.floatPreferencesKey("floating_bubble_alpha")
+        val RECORDING_MODE = stringPreferencesKey("recording_mode")
     }
 
     val settings: Flow<RecorderSettings> = context.recorderDataStore.data.map { prefs ->
@@ -63,11 +65,14 @@ class SettingsRepository(private val context: Context) {
 
         // Default to true so every recording is saved straight to Gallery
         val autoExport = prefs[Keys.AUTO_EXPORT] ?: true
-        val editBeforeSave = prefs[Keys.EDIT_BEFORE_SAVE] ?: true
+        val editBeforeSave = prefs[Keys.EDIT_BEFORE_SAVE] ?: false
         val storageVolumeId = prefs[Keys.STORAGE_VOLUME_ID] ?: StorageVolumeHelper.DEFAULT_VOLUME_ID
         val customTreeUri = prefs[Keys.CUSTOM_STORAGE_TREE_URI]
         val floatingBubbleEnabled = prefs[Keys.FLOATING_BUBBLE_ENABLED] ?: false
         val floatingBubbleAlpha = (prefs[Keys.FLOATING_BUBBLE_ALPHA] ?: 0.5f).coerceIn(0.2f, 0.9f)
+        val recordingMode = prefs[Keys.RECORDING_MODE]?.let { name ->
+            RecordingMode.entries.firstOrNull { it.name == name }
+        } ?: RecordingMode.SCREEN_ONLY
 
         RecorderSettings(
             resolution = resolution,
@@ -81,7 +86,8 @@ class SettingsRepository(private val context: Context) {
             storageVolumeId = storageVolumeId,
             customStorageTreeUri = customTreeUri,
             floatingBubbleEnabled = floatingBubbleEnabled,
-            floatingBubbleAlpha = floatingBubbleAlpha
+            floatingBubbleAlpha = floatingBubbleAlpha,
+            recordingMode = recordingMode
         )
     }
 
@@ -132,5 +138,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFloatingBubbleAlpha(alpha: Float) {
         context.recorderDataStore.edit { it[Keys.FLOATING_BUBBLE_ALPHA] = alpha.coerceIn(0.2f, 0.9f) }
+    }
+
+    suspend fun setRecordingMode(mode: RecordingMode) {
+        context.recorderDataStore.edit { it[Keys.RECORDING_MODE] = mode.name }
     }
 }

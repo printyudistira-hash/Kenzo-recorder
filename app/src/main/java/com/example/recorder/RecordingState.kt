@@ -60,6 +60,9 @@ class RecordingStateHolder {
     private val _postRecordDraft = MutableStateFlow<PendingRecordingDraft?>(null)
     val postRecordDraft: StateFlow<PendingRecordingDraft?> = _postRecordDraft.asStateFlow()
 
+    private val _lastSavedRecording = MutableStateFlow<RecordingEntity?>(null)
+    val lastSavedRecording: StateFlow<RecordingEntity?> = _lastSavedRecording.asStateFlow()
+
     @Volatile
     var isMainActivityVisible: Boolean = false
 
@@ -134,6 +137,10 @@ class RecordingStateHolder {
 
     fun clearPostRecordDraft() {
         _postRecordDraft.value = null
+    }
+
+    fun setLastSavedRecording(entity: RecordingEntity?) {
+        _lastSavedRecording.value = entity
     }
 
     fun emitSaved(entity: RecordingEntity) {

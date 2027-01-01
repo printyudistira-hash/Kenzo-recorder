@@ -44,11 +44,16 @@ class RecordTileService : TileService() {
         when (holder.state.value.phase) {
             RecordingPhase.RECORDING, RecordingPhase.PAUSED -> {
                 ScreenRecordService.sendAction(this, ScreenRecordService.ACTION_STOP)
+                CameraRecordService.sendStop(this)
             }
             else -> {
+                // QuickRecordActivity reliably collapses the Quick Settings panel on all Android versions:
+                // if overlay permission is granted it opens the real floating Glass Popup 1 and finishes immediately;
+                // otherwise it renders Popup 1 inline over a translucent window.
                 val intent = Intent(this, QuickRecordActivity::class.java).apply {
                     action = ACTION_QUICK_RECORD
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(QuickRecordActivity.EXTRA_SHOW_POPUP1, true)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val pendingIntent = PendingIntent.getActivity(

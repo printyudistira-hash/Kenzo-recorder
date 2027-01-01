@@ -13,7 +13,6 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -28,16 +27,29 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.Toast
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.QuickRecordActivity
 import com.example.R
 import com.example.RekamLayarApp
+import com.example.data.local.RecordingEntity
+import com.example.data.model.AudioSourceOption
+import com.example.ui.components.PostRecordGlassPopup
+import com.example.ui.components.PreRecordGlassPopup
+import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,14 +57,26 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
- * Floating semi-transparent quick-record control that automatically detaches
- * itself from WindowManager the moment countdown or recording starts, so it
- * never appears in the recorded video.
+ * Real Android WindowManager floating overlay host managing:
+ * 1) Semi-transparent auto-hiding floating bubble.
+ * 2) Popup 1 — Dark glassmorphism Pre-Record floating panel with native Android 12+ blur-behind.
+ * 3) Popup 2 — Dark glassmorphism Post-Record completion popup with real saved metadata.
+ *
+ * Every overlay detaches immediately before screen/camera capture starts so zero overlay
+ * pixels ever appear in the recorded video.
  */
 class FloatingBubbleService : Service() {
+
+    private enum class OverlayMode {
+        HIDDEN,
+        BUBBLE,
+        PRE_RECORD,
+        POST_RECORD
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var stateJob: Job? = null
@@ -61,17 +85,26 @@ class FloatingBubbleService : Service() {
     private var snapAnimator: ValueAnimator? = null
 
     private lateinit var windowManager: WindowManager
-    private var overlayRoot: LinearLayout? = null
-    private var bubbleView: FrameLayout? = null
-    private var menuView: LinearLayout? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
 
-    private var isAttached = false
-    private var isMenuExpanded = false
+    // Floating bubble view
+    private var bubbleView: FrameLayout? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var isBubbleAttached = false
     private var isBubbleOnRight = true
+
+    // Compose glass popup overlay
+    private var popupComposeView: ComposeView? = null
+    private var popupLifecycleOwner: OverlayLifecycleOwner? = null
+    private var popupParams: WindowManager.LayoutParams? = null
+    private var isPopupAttached = false
+
+    private var overlayMode: OverlayMode = OverlayMode.HIDDEN
+    private val popupVisibleState = mutableStateOf(false)
+    private val postRecordEntityState = mutableStateOf<RecordingEntity?>(null)
+
     private var idleAlpha = 0.5f
     private var activePhase: RecordingPhase = RecordingPhase.IDLE
-    private var bubbleEnabled = true
+    private var bubbleEnabled = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -93,13 +126,39 @@ class FloatingBubbleService : Service() {
                 scope.launch {
                     appContainer().settingsRepository.setFloatingBubbleEnabled(false)
                 }
-                detachOverlayImmediate()
+                detachAllOverlaysImmediate()
                 stopForegroundCompat()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_TEMP_HIDE -> {
-                detachOverlayImmediate()
+                detachAllOverlaysImmediate()
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_PRE_RECORD -> {
+                if (!canDrawOverlays(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startForegroundCompat()
+                showPreRecordOverlay()
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_POST_RECORD -> {
+                if (!canDrawOverlays(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                val recordingId = intent.getLongExtra(EXTRA_RECORDING_ID, -1L)
+                startForegroundCompat()
+                scope.launch {
+                    val entity = resolveRecordingEntity(recordingId)
+                    if (entity != null) {
+                        showPostRecordOverlay(entity)
+                    } else {
+                        maybeStopIfIdleAndBubbleOff()
+                    }
+                }
                 return START_NOT_STICKY
             }
             ACTION_SHOW, null -> {
@@ -112,12 +171,28 @@ class FloatingBubbleService : Service() {
                 }
                 startForegroundCompat()
                 bubbleEnabled = true
-                if (activePhase == RecordingPhase.IDLE) {
-                    attachOverlayIfNeeded()
+                if (activePhase == RecordingPhase.IDLE &&
+                    overlayMode != OverlayMode.PRE_RECORD &&
+                    overlayMode != OverlayMode.POST_RECORD
+                ) {
+                    showBubbleOverlay()
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private suspend fun resolveRecordingEntity(recordingId: Long): RecordingEntity? {
+        val last = appContainer().sessionStateHolder.lastSavedRecording.value
+        if (last != null && (recordingId <= 0L || last.id == recordingId)) {
+            return last
+        }
+        if (recordingId > 0L) {
+            return withContext(Dispatchers.IO) {
+                appContainer().recordingsRepository.getRecordingById(recordingId)
+            }
+        }
+        return last
     }
 
     private fun observeAppState() {
@@ -127,14 +202,22 @@ class FloatingBubbleService : Service() {
                 activePhase = state.phase
                 if (state.phase != RecordingPhase.IDLE) {
                     reshowJob?.cancel()
-                    isMenuExpanded = false
-                    detachOverlayImmediate()
-                } else if (bubbleEnabled && canDrawOverlays(this@FloatingBubbleService)) {
+                    detachAllOverlaysImmediate()
+                } else if (bubbleEnabled &&
+                    overlayMode != OverlayMode.PRE_RECORD &&
+                    overlayMode != OverlayMode.POST_RECORD &&
+                    canDrawOverlays(this@FloatingBubbleService)
+                ) {
                     reshowJob?.cancel()
                     reshowJob = scope.launch {
                         delay(420L)
-                        if (activePhase == RecordingPhase.IDLE && bubbleEnabled && canDrawOverlays(this@FloatingBubbleService)) {
-                            attachOverlayIfNeeded()
+                        if (activePhase == RecordingPhase.IDLE &&
+                            bubbleEnabled &&
+                            overlayMode != OverlayMode.PRE_RECORD &&
+                            overlayMode != OverlayMode.POST_RECORD &&
+                            canDrawOverlays(this@FloatingBubbleService)
+                        ) {
+                            showBubbleOverlay()
                         }
                     }
                 }
@@ -146,13 +229,519 @@ class FloatingBubbleService : Service() {
             appContainer().settingsRepository.settings.collect { cfg ->
                 bubbleEnabled = cfg.floatingBubbleEnabled
                 idleAlpha = cfg.floatingBubbleAlpha.coerceIn(0.2f, 0.9f)
-                overlayRoot?.alpha = if (isMenuExpanded) 0.94f else idleAlpha
-                if (!cfg.floatingBubbleEnabled) {
-                    detachOverlayImmediate()
-                    stopForegroundCompat()
-                    stopSelf()
+                bubbleView?.alpha = idleAlpha
+                if (!cfg.floatingBubbleEnabled &&
+                    (overlayMode == OverlayMode.BUBBLE || overlayMode == OverlayMode.HIDDEN)
+                ) {
+                    detachBubbleImmediate()
+                    if (!isPopupAttached) {
+                        stopForegroundCompat()
+                        stopSelf()
+                    }
                 }
             }
+        }
+    }
+
+    private fun showBubbleOverlay() {
+        if (!canDrawOverlays(this)) return
+        detachPopupImmediate()
+        overlayMode = OverlayMode.BUBBLE
+        if (isBubbleAttached) return
+        buildBubbleIfNeeded()
+        val view = bubbleView ?: return
+        val params = bubbleParams ?: return
+        try {
+            view.alpha = idleAlpha
+            windowManager.addView(view, params)
+            isBubbleAttached = true
+        } catch (_: Exception) {
+            isBubbleAttached = false
+        }
+    }
+
+    private fun showPreRecordOverlay() {
+        if (!canDrawOverlays(this)) return
+        detachBubbleImmediate()
+        detachPopupImmediate()
+        overlayMode = OverlayMode.PRE_RECORD
+        postRecordEntityState.value = null
+        attachGlassPopupWindow(isPostRecord = false)
+    }
+
+    private fun showPostRecordOverlay(entity: RecordingEntity) {
+        if (!canDrawOverlays(this)) return
+        detachBubbleImmediate()
+        detachPopupImmediate()
+        overlayMode = OverlayMode.POST_RECORD
+        postRecordEntityState.value = entity
+        attachGlassPopupWindow(isPostRecord = true)
+    }
+
+    private fun attachGlassPopupWindow(isPostRecord: Boolean) {
+        val screen = getUsableScreenSize()
+        val targetWidth = (screen.first - dp(28)).coerceIn(dp(296), dp(380))
+        val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+
+        @Suppress("DEPRECATION")
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (supportsBlur) {
+            flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        }
+
+        val params = WindowManager.LayoutParams(
+            targetWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            flags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((screen.first - targetWidth) / 2).coerceAtLeast(dp(12))
+            y = (screen.second * if (isPostRecord) 0.24f else 0.20f).toInt().coerceAtLeast(dp(48))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsBlur) {
+                blurBehindRadius = dp(24)
+            }
+        }
+        popupParams = params
+
+        val owner = OverlayLifecycleOwner().also { it.onCreate() }
+        popupLifecycleOwner = owner
+
+        val composeView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setContent {
+                MyApplicationTheme {
+                    val settings by appContainer().settingsRepository.settings.collectAsState(
+                        initial = com.example.data.model.RecorderSettings()
+                    )
+                    val visible by popupVisibleState
+                    val savedEntity by postRecordEntityState
+
+                    if (!isPostRecord) {
+                        PreRecordGlassPopup(
+                            settings = settings,
+                            visible = visible,
+                            useTranslucentGlass = true,
+                            onDrag = ::dragPopupBy,
+                            onSelectMode = { mode ->
+                                scope.launch {
+                                    appContainer().settingsRepository.setRecordingMode(mode)
+                                }
+                            },
+                            onSelectResolution = { res ->
+                                scope.launch {
+                                    appContainer().settingsRepository.setResolution(res)
+                                }
+                            },
+                            onSelectFps = { fps ->
+                                scope.launch {
+                                    appContainer().settingsRepository.setFps(fps)
+                                }
+                            },
+                            onSelectAudio = { audio ->
+                                scope.launch {
+                                    appContainer().settingsRepository.setAudioSource(audio)
+                                }
+                            },
+                            onToggleMic = {
+                                scope.launch {
+                                    val next = when (settings.audioSource) {
+                                        AudioSourceOption.NONE -> AudioSourceOption.MIC
+                                        AudioSourceOption.INTERNAL -> AudioSourceOption.BOTH
+                                        AudioSourceOption.MIC -> AudioSourceOption.NONE
+                                        AudioSourceOption.BOTH -> AudioSourceOption.INTERNAL
+                                    }
+                                    appContainer().settingsRepository.setAudioSource(next)
+                                }
+                            },
+                            onStartRecording = {
+                                dismissPopupWithAnimation {
+                                    overlayMode = OverlayMode.HIDDEN
+                                    detachAllOverlaysImmediate()
+                                    launchQuickRecord(skipPopup = true)
+                                }
+                            },
+                            onMinimize = {
+                                dismissPopupWithAnimation {
+                                    if (bubbleEnabled && canDrawOverlays(this@FloatingBubbleService)) {
+                                        showBubbleOverlay()
+                                    } else {
+                                        overlayMode = OverlayMode.HIDDEN
+                                        maybeStopIfIdleAndBubbleOff()
+                                    }
+                                }
+                            },
+                            onOpenSettings = {
+                                dismissPopupWithAnimation {
+                                    openMainTab("settings")
+                                    afterPopupDismissed()
+                                }
+                            },
+                            onClose = {
+                                dismissPopupWithAnimation {
+                                    afterPopupDismissed()
+                                }
+                            }
+                        )
+                    } else {
+                        val currentEntity = savedEntity
+                        if (currentEntity != null) {
+                            PostRecordGlassPopup(
+                                recording = currentEntity,
+                                visible = visible,
+                                useTranslucentGlass = true,
+                                onDrag = ::dragPopupBy,
+                                onPlay = {
+                                    dismissPopupWithAnimation {
+                                        openMainWithAction(playRecordingId = currentEntity.id)
+                                        afterPopupDismissed()
+                                    }
+                                },
+                                onEdit = {
+                                    dismissPopupWithAnimation {
+                                        openMainWithAction(editRecordingId = currentEntity.id)
+                                        afterPopupDismissed()
+                                    }
+                                },
+                                onShare = {
+                                    dismissPopupWithAnimation {
+                                        shareRecording(currentEntity)
+                                        afterPopupDismissed()
+                                    }
+                                },
+                                onOpenGallery = {
+                                    dismissPopupWithAnimation {
+                                        openMainTab("recordings")
+                                        afterPopupDismissed()
+                                    }
+                                },
+                                onDismiss = {
+                                    dismissPopupWithAnimation {
+                                        appContainer().sessionStateHolder.setLastSavedRecording(null)
+                                        afterPopupDismissed()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        popupComposeView = composeView
+        popupVisibleState.value = false
+
+        try {
+            windowManager.addView(composeView, params)
+            isPopupAttached = true
+            mainHandler.post { popupVisibleState.value = true }
+        } catch (_: Exception) {
+            isPopupAttached = false
+            popupLifecycleOwner?.onDestroy()
+            popupLifecycleOwner = null
+            popupComposeView = null
+        }
+    }
+
+    private fun dragPopupBy(dx: Float, dy: Float) {
+        val params = popupParams ?: return
+        val view = popupComposeView ?: return
+        if (!isPopupAttached) return
+        val screen = getUsableScreenSize()
+        val w = view.width.takeIf { it > 0 } ?: params.width
+        val h = view.height.takeIf { it > 0 } ?: dp(260)
+        params.x = (params.x + dx.toInt()).coerceIn(dp(6), (screen.first - w - dp(6)).coerceAtLeast(dp(6)))
+        params.y = (params.y + dy.toInt()).coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dismissPopupWithAnimation(onFinished: () -> Unit) {
+        popupVisibleState.value = false
+        scope.launch {
+            delay(180L)
+            detachPopupImmediate()
+            onFinished()
+        }
+    }
+
+    private fun afterPopupDismissed() {
+        overlayMode = OverlayMode.HIDDEN
+        if (bubbleEnabled && activePhase == RecordingPhase.IDLE && canDrawOverlays(this)) {
+            showBubbleOverlay()
+        } else {
+            maybeStopIfIdleAndBubbleOff()
+        }
+    }
+
+    private fun maybeStopIfIdleAndBubbleOff() {
+        if (!bubbleEnabled && !isPopupAttached && activePhase == RecordingPhase.IDLE) {
+            overlayMode = OverlayMode.HIDDEN
+            stopForegroundCompat()
+            stopSelf()
+        }
+    }
+
+    private fun shareRecording(entity: RecordingEntity) {
+        val shareUri = appContainer().recordingsRepository.getShareUri(entity)
+        if (shareUri == null) {
+            Toast.makeText(this, getString(R.string.msg_file_missing), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            putExtra(Intent.EXTRA_TITLE, entity.displayName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, getString(R.string.action_share)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(this, getString(R.string.msg_share_error), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun buildBubbleIfNeeded() {
+        if (bubbleView != null) return
+
+        val screen = getUsableScreenSize()
+        val bubbleSizePx = dp(52)
+        val marginPx = dp(12)
+
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#B8101418"))
+            setStroke(dp(1.5f), Color.parseColor("#CC00D5E8"))
+        }
+
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1.5f), Color.parseColor("#CCFF3045"))
+            }
+        }
+
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#FFFF3045"))
+            }
+        }
+
+        val bubble = FrameLayout(this).apply {
+            background = bg
+            contentDescription = getString(R.string.floating_bubble_title)
+            elevation = dp(8).toFloat()
+            alpha = idleAlpha
+            addView(ring, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            addView(dot, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+        }
+        bubbleView = bubble
+
+        @Suppress("DEPRECATION")
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            bubbleSizePx,
+            bubbleSizePx,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screen.first - bubbleSizePx - marginPx).coerceAtLeast(0)
+            y = (screen.second * 0.42f).toInt().coerceAtLeast(dp(64))
+        }
+        bubbleParams = params
+
+        attachBubbleDragAndTapListener(bubble, params)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachBubbleDragAndTapListener(view: View, params: WindowManager.LayoutParams) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    snapAnimator?.cancel()
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
+                    view.animate().alpha(0.95f).setDuration(120L).start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downRawX).toInt()
+                    val dy = (event.rawY - downRawY).toInt()
+                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        dragging = true
+                    }
+                    if (dragging && isBubbleAttached) {
+                        val screen = getUsableScreenSize()
+                        val w = params.width.coerceAtLeast(dp(52))
+                        val h = params.height.coerceAtLeast(dp(52))
+                        params.x = (startX + dx).coerceIn(0, (screen.first - w).coerceAtLeast(0))
+                        params.y = (startY + dy).coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
+                        safeUpdateBubbleLayout(params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        snapBubbleToEdge(params)
+                        view.animate().alpha(idleAlpha).setDuration(240L).start()
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        // Tapping the floating bubble opens Glassmorphism Popup 1 directly over other apps
+                        showPreRecordOverlay()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun snapBubbleToEdge(params: WindowManager.LayoutParams) {
+        val screen = getUsableScreenSize()
+        val w = params.width.coerceAtLeast(dp(52))
+        val marginPx = dp(12)
+        val centerX = params.x + w / 2
+        isBubbleOnRight = centerX >= screen.first / 2
+        val targetX = if (isBubbleOnRight) {
+            (screen.first - w - marginPx).coerceAtLeast(0)
+        } else {
+            marginPx
+        }
+        val fromX = params.x
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofInt(fromX, targetX).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                if (!isBubbleAttached) return@addUpdateListener
+                params.x = anim.animatedValue as Int
+                safeUpdateBubbleLayout(params)
+            }
+            start()
+        }
+    }
+
+    private fun safeUpdateBubbleLayout(params: WindowManager.LayoutParams) {
+        val view = bubbleView ?: return
+        if (!isBubbleAttached) return
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun detachBubbleImmediate() {
+        snapAnimator?.cancel()
+        val view = bubbleView ?: return
+        if (!isBubbleAttached) return
+        try {
+            windowManager.removeViewImmediate(view)
+        } catch (_: Exception) {
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {
+            }
+        } finally {
+            isBubbleAttached = false
+        }
+    }
+
+    private fun detachPopupImmediate() {
+        popupVisibleState.value = false
+        val view = popupComposeView
+        if (view != null && isPopupAttached) {
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (_: Exception) {
+                try {
+                    windowManager.removeView(view)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        isPopupAttached = false
+        popupComposeView = null
+        popupLifecycleOwner?.onDestroy()
+        popupLifecycleOwner = null
+        popupParams = null
+    }
+
+    fun detachAllOverlaysImmediate() {
+        detachPopupImmediate()
+        detachBubbleImmediate()
+        overlayMode = OverlayMode.HIDDEN
+    }
+
+    private fun launchQuickRecord(skipPopup: Boolean) {
+        val intent = Intent(this, QuickRecordActivity::class.java).apply {
+            action = MainActivity.ACTION_QUICK_RECORD
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(QuickRecordActivity.EXTRA_SKIP_POPUP, skipPopup)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openMainTab(tab: String) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_TAB, tab)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openMainWithAction(
+        editRecordingId: Long? = null,
+        playRecordingId: Long? = null
+    ) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            editRecordingId?.let { putExtra(MainActivity.EXTRA_EDIT_RECORDING_ID, it) }
+            playRecordingId?.let { putExtra(MainActivity.EXTRA_PLAY_RECORDING_ID, it) }
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 
@@ -220,429 +809,36 @@ class FloatingBubbleService : Service() {
             .build()
     }
 
-    private fun buildOverlayIfNeeded() {
-        if (overlayRoot != null) return
-
-        val screen = getUsableScreenSize()
-        val bubbleSizePx = dp(52)
-        val marginPx = dp(12)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            alpha = idleAlpha
-        }
-
-        val bubble = createBubbleView(bubbleSizePx)
-        val menu = createMenuPillView().apply {
-            visibility = View.GONE
-        }
-
-        bubbleView = bubble
-        menuView = menu
-        overlayRoot = root
-
-        rebuildRowOrder(root, bubble, menu)
-
-        @Suppress("DEPRECATION")
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (screen.first - bubbleSizePx - marginPx).coerceAtLeast(0)
-            y = (screen.second * 0.42f).toInt().coerceAtLeast(dp(64))
-        }
-        layoutParams = params
-
-        attachDragAndTapListener(bubble, params)
-    }
-
-    private fun rebuildRowOrder(root: LinearLayout, bubble: View, menu: View) {
-        root.removeAllViews()
-        val menuLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            if (isBubbleOnRight) {
-                marginEnd = dp(8)
-            } else {
-                marginStart = dp(8)
-            }
-        }
-        if (isBubbleOnRight) {
-            root.addView(menu, menuLp)
-            root.addView(bubble)
-        } else {
-            root.addView(bubble)
-            root.addView(menu, menuLp)
-        }
-    }
-
-    private fun createBubbleView(sizePx: Int): FrameLayout {
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#CC16181F"))
-            setStroke(dp(1.5f), Color.parseColor("#CC00E5FF"))
-        }
-
-        val ring = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1.5f), Color.parseColor("#CCFF3B5C"))
-            }
-        }
-
-        val dot = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#FFFF3B5C"))
-            }
-        }
-
-        return FrameLayout(this).apply {
-            background = bg
-            contentDescription = getString(R.string.floating_bubble_title)
-            elevation = dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
-
-            addView(
-                ring,
-                FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
-            )
-            addView(
-                dot,
-                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
-            )
-        }
-    }
-
-    private fun createMenuPillView(): LinearLayout {
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(26).toFloat()
-            setColor(Color.parseColor("#E616181F"))
-            setStroke(dp(1), Color.parseColor("#6600E5FF"))
-        }
-
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = bg
-            elevation = dp(6).toFloat()
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-
-            addView(
-                createMenuAction(
-                    label = getString(R.string.floating_bubble_menu_record),
-                    accentColor = Color.parseColor("#FFFF3B5C"),
-                    isRecordDot = true
-                ) {
-                    toggleMenu(false)
-                    detachOverlayImmediate()
-                    launchQuickRecord()
-                }
-            )
-
-            addView(createMenuDivider())
-
-            addView(
-                createMenuAction(
-                    label = getString(R.string.floating_bubble_menu_open),
-                    accentColor = Color.parseColor("#FF00E5FF"),
-                    iconRes = R.drawable.ic_notif_record
-                ) {
-                    toggleMenu(false)
-                    openMainApp()
-                }
-            )
-
-            addView(createMenuDivider())
-
-            addView(
-                createMenuAction(
-                    label = getString(R.string.floating_bubble_menu_close),
-                    accentColor = Color.parseColor("#FFB4BCCB"),
-                    iconRes = android.R.drawable.ic_menu_close_clear_cancel
-                ) {
-                    toggleMenu(false)
-                    scope.launch {
-                        appContainer().settingsRepository.setFloatingBubbleEnabled(false)
-                    }
-                    detachOverlayImmediate()
-                    stopForegroundCompat()
-                    stopSelf()
-                }
-            )
-        }
-    }
-
-    private fun createMenuDivider(): View {
-        return View(this).apply {
-            setBackgroundColor(Color.parseColor("#33FFFFFF"))
-            layoutParams = LinearLayout.LayoutParams(dp(1), dp(24)).apply {
-                marginStart = dp(2)
-                marginEnd = dp(2)
-            }
-        }
-    }
-
-    private fun createMenuAction(
-        label: String,
-        accentColor: Int,
-        isRecordDot: Boolean = false,
-        iconRes: Int = 0,
-        onClick: () -> Unit
-    ): LinearLayout {
-        val button = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            minimumWidth = dp(48)
-            minimumHeight = dp(48)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-        }
-
-        if (isRecordDot) {
-            val dot = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(accentColor)
-                }
-            }
-            button.addView(
-                dot,
-                LinearLayout.LayoutParams(dp(12), dp(12)).apply {
-                    marginEnd = dp(6)
-                }
-            )
-        } else if (iconRes != 0) {
-            val icon = ImageView(this).apply {
-                setImageResource(iconRes)
-                setColorFilter(accentColor)
-            }
-            button.addView(
-                icon,
-                LinearLayout.LayoutParams(dp(16), dp(16)).apply {
-                    marginEnd = dp(5)
-                }
-            )
-        }
-
-        val text = TextView(this).apply {
-            this.text = label
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            isSingleLine = true
-        }
-        button.addView(text)
-        return button
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachDragAndTapListener(view: View, params: WindowManager.LayoutParams) {
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        var downRawX = 0f
-        var downRawY = 0f
-        var startX = 0
-        var startY = 0
-        var dragging = false
-
-        view.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    snapAnimator?.cancel()
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    startX = params.x
-                    startY = params.y
-                    dragging = false
-                    overlayRoot?.animate()?.alpha(0.95f)?.setDuration(120L)?.start()
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - downRawX).toInt()
-                    val dy = (event.rawY - downRawY).toInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
-                        if (isMenuExpanded) {
-                            toggleMenu(false)
-                        }
-                    }
-                    if (dragging && isAttached) {
-                        val screen = getUsableScreenSize()
-                        val w = overlayRoot?.width?.takeIf { it > 0 } ?: dp(52)
-                        val h = overlayRoot?.height?.takeIf { it > 0 } ?: dp(52)
-                        params.x = (startX + dx).coerceIn(0, (screen.first - w).coerceAtLeast(0))
-                        params.y = (startY + dy).coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
-                        safeUpdateLayout(params)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
-                        snapToNearestEdge(params)
-                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        toggleMenu(!isMenuExpanded)
-                    }
-                    if (!isMenuExpanded) {
-                        overlayRoot?.animate()?.alpha(idleAlpha)?.setDuration(260L)?.start()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun toggleMenu(expand: Boolean) {
-        val root = overlayRoot ?: return
-        val bubble = bubbleView ?: return
-        val menu = menuView ?: return
-        val params = layoutParams ?: return
-        if (isMenuExpanded == expand) return
-
-        val screen = getUsableScreenSize()
-        val bubbleSize = dp(52)
-        val marginPx = dp(12)
-
-        isMenuExpanded = expand
-        rebuildRowOrder(root, bubble, menu)
-        menu.visibility = if (expand) View.VISIBLE else View.GONE
-        root.alpha = if (expand) 0.94f else idleAlpha
-
-        if (isAttached) {
-            // Re-anchor cleanly to edge after width change
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(screen.first, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(screen.second, View.MeasureSpec.AT_MOST)
-            )
-            val targetWidth = root.measuredWidth.coerceAtLeast(bubbleSize)
-            params.x = if (isBubbleOnRight) {
-                (screen.first - targetWidth - marginPx).coerceAtLeast(0)
-            } else {
-                marginPx
-            }
-            safeUpdateLayout(params)
-        }
-    }
-
-    private fun snapToNearestEdge(params: WindowManager.LayoutParams) {
-        val screen = getUsableScreenSize()
-        val w = overlayRoot?.width?.takeIf { it > 0 } ?: dp(52)
-        val marginPx = dp(12)
-        val centerX = params.x + w / 2
-        isBubbleOnRight = centerX >= screen.first / 2
-        val targetX = if (isBubbleOnRight) {
-            (screen.first - w - marginPx).coerceAtLeast(0)
-        } else {
-            marginPx
-        }
-        val fromX = params.x
-        snapAnimator?.cancel()
-        snapAnimator = ValueAnimator.ofInt(fromX, targetX).apply {
-            duration = 180L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { anim ->
-                if (!isAttached) return@addUpdateListener
-                params.x = anim.animatedValue as Int
-                safeUpdateLayout(params)
-            }
-            start()
-        }
-    }
-
-    private fun safeUpdateLayout(params: WindowManager.LayoutParams) {
-        val root = overlayRoot ?: return
-        if (!isAttached) return
-        try {
-            windowManager.updateViewLayout(root, params)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun attachOverlayIfNeeded() {
-        if (isAttached || !canDrawOverlays(this)) return
-        buildOverlayIfNeeded()
-        val root = overlayRoot ?: return
-        val params = layoutParams ?: return
-        try {
-            root.alpha = if (isMenuExpanded) 0.94f else idleAlpha
-            windowManager.addView(root, params)
-            isAttached = true
-        } catch (_: Exception) {
-            isAttached = false
-        }
-    }
-
-    fun detachOverlayImmediate() {
-        snapAnimator?.cancel()
-        isMenuExpanded = false
-        menuView?.visibility = View.GONE
-        val root = overlayRoot ?: return
-        if (!isAttached) return
-        try {
-            windowManager.removeViewImmediate(root)
-        } catch (_: Exception) {
-            try {
-                windowManager.removeView(root)
-            } catch (_: Exception) {
-            }
-        } finally {
-            isAttached = false
-        }
-    }
-
-    private fun launchQuickRecord() {
-        val intent = Intent(this, QuickRecordActivity::class.java).apply {
-            action = MainActivity.ACTION_QUICK_RECORD
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun openMainApp() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-        }
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val params = layoutParams ?: return
-        if (!isAttached) return
         val screen = getUsableScreenSize()
-        val bubbleSize = dp(52)
-        val marginPx = dp(12)
-        val rootW = overlayRoot?.width?.takeIf { it > 0 } ?: bubbleSize
-        val rootH = overlayRoot?.height?.takeIf { it > 0 } ?: bubbleSize
-        params.x = if (isBubbleOnRight) {
-            (screen.first - rootW - marginPx).coerceAtLeast(0)
-        } else {
-            marginPx
+        bubbleParams?.let { params ->
+            if (isBubbleAttached) {
+                val bubbleSize = dp(52)
+                val marginPx = dp(12)
+                params.x = if (isBubbleOnRight) {
+                    (screen.first - bubbleSize - marginPx).coerceAtLeast(0)
+                } else {
+                    marginPx
+                }
+                params.y = params.y.coerceIn(dp(24), (screen.second - bubbleSize - dp(24)).coerceAtLeast(dp(24)))
+                safeUpdateBubbleLayout(params)
+            }
         }
-        params.y = params.y.coerceIn(dp(24), (screen.second - rootH - dp(24)).coerceAtLeast(dp(24)))
-        safeUpdateLayout(params)
+        popupParams?.let { params ->
+            val view = popupComposeView
+            if (isPopupAttached && view != null) {
+                val targetWidth = (screen.first - dp(28)).coerceIn(dp(296), dp(380))
+                params.width = targetWidth
+                params.x = params.x.coerceIn(dp(6), (screen.first - targetWidth - dp(6)).coerceAtLeast(dp(6)))
+                val h = view.height.takeIf { it > 0 } ?: dp(260)
+                params.y = params.y.coerceIn(dp(24), (screen.second - h - dp(24)).coerceAtLeast(dp(24)))
+                try {
+                    windowManager.updateViewLayout(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private fun getUsableScreenSize(): Pair<Int, Int> {
@@ -670,7 +866,7 @@ class FloatingBubbleService : Service() {
         reshowJob?.cancel()
         stateJob?.cancel()
         settingsJob?.cancel()
-        detachOverlayImmediate()
+        detachAllOverlaysImmediate()
         if (instance === this) instance = null
         scope.cancel()
         super.onDestroy()
@@ -683,6 +879,9 @@ class FloatingBubbleService : Service() {
         const val ACTION_SHOW = "com.example.recorder.ACTION_BUBBLE_SHOW"
         const val ACTION_TEMP_HIDE = "com.example.recorder.ACTION_BUBBLE_TEMP_HIDE"
         const val ACTION_HIDE_AND_DISABLE = "com.example.recorder.ACTION_BUBBLE_HIDE_DISABLE"
+        const val ACTION_SHOW_PRE_RECORD = "com.example.recorder.ACTION_SHOW_PRE_RECORD"
+        const val ACTION_SHOW_POST_RECORD = "com.example.recorder.ACTION_SHOW_POST_RECORD"
+        const val EXTRA_RECORDING_ID = "extra_recording_id"
 
         @Volatile
         private var instance: FloatingBubbleService? = null
@@ -706,6 +905,29 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        fun showPreRecordPopup(context: Context) {
+            if (!canDrawOverlays(context)) return
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_SHOW_PRE_RECORD
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun showPostRecordPopup(context: Context, recordingId: Long) {
+            if (!canDrawOverlays(context)) return
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_SHOW_POST_RECORD
+                putExtra(EXTRA_RECORDING_ID, recordingId)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+            }
+        }
+
         fun stop(context: Context) {
             try {
                 context.stopService(Intent(context, FloatingBubbleService::class.java))
@@ -714,15 +936,15 @@ class FloatingBubbleService : Service() {
         }
 
         /**
-         * Synchronously detaches the overlay window right before MediaProjection starts
-         * capturing frames so zero pixels of the floating button appear in the video.
+         * Synchronously detaches all overlay windows (bubble & glass popups) right before
+         * capture starts so zero overlay pixels appear in the recorded video.
          */
         fun hideImmediately(context: Context) {
             val active = instance ?: return
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                active.detachOverlayImmediate()
+                active.detachAllOverlaysImmediate()
             } else {
-                active.mainHandler.post { active.detachOverlayImmediate() }
+                active.mainHandler.post { active.detachAllOverlaysImmediate() }
             }
             val intent = Intent(context, FloatingBubbleService::class.java).apply {
                 action = ACTION_TEMP_HIDE

@@ -32,6 +32,10 @@ class RecordingsRepository(
 ) {
     val recordings: Flow<List<RecordingEntity>> = dao.observeAll()
 
+    suspend fun getRecordingById(id: Long): RecordingEntity? = withContext(Dispatchers.IO) {
+        dao.getById(id)
+    }
+
     fun getRecordingsDir(targetVolume: DetectedStorageVolume? = null): File {
         val explicitPath = targetVolume?.directoryPath
         if (!explicitPath.isNullOrBlank()) {

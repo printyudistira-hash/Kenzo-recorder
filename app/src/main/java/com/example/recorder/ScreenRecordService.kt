@@ -16,7 +16,6 @@ import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -32,9 +31,11 @@ import com.example.MainActivity
 import com.example.PostRecordPopupActivity
 import com.example.R
 import com.example.RekamLayarApp
+import com.example.data.local.RecordingEntity
 import com.example.data.local.StorageVolumeHelper
 import com.example.data.model.AudioSourceOption
 import com.example.data.model.CaptureOrientation
+import com.example.data.model.RecordingMode
 import com.example.data.model.VideoBitrate
 import com.example.data.model.VideoFps
 import com.example.data.model.VideoResolution
@@ -59,6 +60,7 @@ class ScreenRecordService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var mediaRecorder: MediaRecorder? = null
     private var codecRecorder: MediaCodecAudioVideoRecorder? = null
+    private var cameraPipOverlay: CameraPipOverlay? = null
     private var outputFile: File? = null
 
     private var isRecording = false
@@ -69,6 +71,7 @@ class ScreenRecordService : Service() {
     private var activeHeight = 0
     private var activeFps = 30
     private var activeAudioSource: AudioSourceOption = AudioSourceOption.MIC
+    private var activeMode: RecordingMode = RecordingMode.SCREEN_ONLY
     private var isStopping = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -114,6 +117,9 @@ class ScreenRecordService : Service() {
                 val orientation = intent.getStringExtra(EXTRA_ORIENTATION)?.let { name ->
                     CaptureOrientation.entries.firstOrNull { it.name == name }
                 } ?: CaptureOrientation.AUTO
+                val mode = intent.getStringExtra(EXTRA_RECORDING_MODE)?.let { name ->
+                    RecordingMode.entries.firstOrNull { it.name == name }
+                } ?: RecordingMode.SCREEN_ONLY
 
                 if (resultCode != Activity.RESULT_OK || projectionData == null) {
                     appContainer().sessionStateHolder.emitError(getString(R.string.msg_projection_denied))
@@ -121,7 +127,7 @@ class ScreenRecordService : Service() {
                     return START_NOT_STICKY
                 }
 
-                startRecordingSession(resultCode, projectionData, resolution, fps, bitrate, audio, orientation)
+                startRecordingSession(resultCode, projectionData, resolution, fps, bitrate, audio, orientation, mode)
             }
             ACTION_PAUSE -> pauseRecording()
             ACTION_RESUME -> resumeRecording()
@@ -139,6 +145,13 @@ class ScreenRecordService : Service() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun startRecordingSession(
         resultCode: Int,
         projectionData: Intent,
@@ -146,11 +159,15 @@ class ScreenRecordService : Service() {
         fps: VideoFps,
         bitrateOption: VideoBitrate,
         requestedAudio: AudioSourceOption,
-        orientation: CaptureOrientation
+        orientation: CaptureOrientation,
+        mode: RecordingMode
     ) {
         if (isRecording) return
 
         val micGranted = hasRecordAudioPermission()
+        val camGranted = hasCameraPermission()
+        val useCameraPip = mode == RecordingMode.SCREEN_AND_CAM && camGranted && FloatingBubbleService.canDrawOverlays(this)
+
         var effectiveAudio = requestedAudio
         if (effectiveAudio.requiresMicPermission && !micGranted) {
             effectiveAudio = if (effectiveAudio == AudioSourceOption.BOTH && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -166,11 +183,16 @@ class ScreenRecordService : Service() {
             effectiveAudio = if (micGranted) AudioSourceOption.MIC else AudioSourceOption.NONE
         }
 
-        // Ensure floating overlay is completely detached before any screen frame is captured
+        // Ensure floating bubble & popups are completely detached before any screen frame is captured
         FloatingBubbleService.hideImmediately(this)
 
         val useMicFgs = effectiveAudio.usesMicrophoneServiceType && micGranted
-        startServiceInForeground(paused = false, elapsedMs = 0L, includeMicrophoneType = useMicFgs)
+        startServiceInForeground(
+            paused = false,
+            elapsedMs = 0L,
+            includeMicrophoneType = useMicFgs,
+            includeCameraType = useCameraPip
+        )
 
         try {
             val metrics = getRealDisplayMetrics()
@@ -194,6 +216,7 @@ class ScreenRecordService : Service() {
             activeHeight = height
             activeFps = fps.value
             activeAudioSource = effectiveAudio
+            activeMode = mode
 
             val projectionManager = getSystemService(MediaProjectionManager::class.java)
             val projection = projectionManager.getMediaProjection(resultCode, projectionData)
@@ -241,6 +264,14 @@ class ScreenRecordService : Service() {
             )
 
             mediaRecorder?.start()
+
+            if (useCameraPip) {
+                mainHandler.post {
+                    val pip = CameraPipOverlay(this@ScreenRecordService)
+                    pip.show()
+                    cameraPipOverlay = pip
+                }
+            }
 
             isRecording = true
             isPaused = false
@@ -354,7 +385,6 @@ class ScreenRecordService : Service() {
         val savedHeight = activeHeight
         val savedFps = activeFps
         val savedAudio = activeAudioSource.label
-        val hadAudio = activeAudioSource != AudioSourceOption.NONE
 
         serviceScope.launch(Dispatchers.IO) {
             cleanupCaptureObjects()
@@ -364,7 +394,6 @@ class ScreenRecordService : Service() {
             } catch (_: Exception) {
                 null
             }
-            val editFirst = currentSettings?.editBeforeSave ?: true
             val autoExport = currentSettings?.autoExportToGallery ?: true
             val activeVolume = StorageVolumeHelper.resolveActiveVolume(
                 context = this@ScreenRecordService,
@@ -373,58 +402,43 @@ class ScreenRecordService : Service() {
             )
 
             if (fileToSave != null && fileToSave.exists() && fileToSave.length() > 0L) {
-                val retriever = android.media.MediaMetadataRetriever()
-                var durationMs = finalElapsedMs
-                var actualWidth = savedWidth
-                var actualHeight = savedHeight
-                var hasAudioTrack = hadAudio
-                try {
-                    retriever.setDataSource(fileToSave.absolutePath)
-                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull()?.takeIf { it > 0L }?.let { durationMs = it }
-                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                        ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualWidth = it }
-                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                        ?.toIntOrNull()?.takeIf { it > 0 }?.let { actualHeight = it }
-                    val audioFlag = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
-                    if (audioFlag != null) {
-                        hasAudioTrack = audioFlag.equals("yes", ignoreCase = true)
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    try {
-                        retriever.release()
-                    } catch (_: Exception) {
-                    }
-                }
-
-                val draft = PendingRecordingDraft(
-                    sourceUri = Uri.fromFile(fileToSave),
-                    localTempFile = fileToSave,
-                    suggestedName = fileToSave.nameWithoutExtension,
-                    durationMs = durationMs.coerceAtLeast(1000L),
-                    width = actualWidth,
-                    height = actualHeight,
+                // Auto-save single authoritative copy FIRST so Popup 2 displays 100% real
+                // thumbnail, duration, filename, and file size from the saved video.
+                val savedEntity = appContainer().recordingsRepository.registerCompletedRecording(
+                    file = fileToSave,
+                    width = savedWidth,
+                    height = savedHeight,
                     fps = savedFps,
-                    audioSourceLabel = savedAudio,
-                    hasAudioTrack = hasAudioTrack,
-                    existingRecordingId = null
+                    audioSource = savedAudio,
+                    fallbackDurationMs = finalElapsedMs.coerceAtLeast(1000L),
+                    autoExportToGallery = autoExport,
+                    targetVolume = activeVolume
                 )
 
                 val holder = appContainer().sessionStateHolder
-                holder.setPostRecordDraft(draft)
+                if (savedEntity != null) {
+                    holder.setLastSavedRecording(savedEntity)
+                    holder.emitSaved(savedEntity)
 
-                if (!holder.isMainActivityVisible) {
-                    // Always post a heads-up completion notification with Edit / Save / Share actions
-                    showCompletedPopupNotification(draft)
-                    // Also immediately pop up the compact translucent dialog over whatever screen the user is on
-                    val popupIntent = Intent(this@ScreenRecordService, PostRecordPopupActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    if (!holder.isMainActivityVisible) {
+                        showCompletedPopupNotification(savedEntity)
+                        mainHandler.post {
+                            if (FloatingBubbleService.canDrawOverlays(this@ScreenRecordService)) {
+                                FloatingBubbleService.showPostRecordPopup(this@ScreenRecordService, savedEntity.id)
+                            } else {
+                                val popupIntent = Intent(this@ScreenRecordService, PostRecordPopupActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    putExtra(PostRecordPopupActivity.EXTRA_SAVED_RECORDING_ID, savedEntity.id)
+                                }
+                                try {
+                                    startActivity(popupIntent)
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
                     }
-                    try {
-                        startActivity(popupIntent)
-                    } catch (_: Exception) {
-                    }
+                } else {
+                    holder.emitError(getString(R.string.msg_recording_error, "Gagal menyimpan file"))
                 }
             } else {
                 fileToSave?.delete()
@@ -440,6 +454,16 @@ class ScreenRecordService : Service() {
     }
 
     private fun cleanupCaptureObjects() {
+        val pip = cameraPipOverlay
+        cameraPipOverlay = null
+        if (pip != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                pip.hide()
+            } else {
+                mainHandler.post { pip.hide() }
+            }
+        }
+
         try {
             virtualDisplay?.release()
         } catch (_: Exception) {
@@ -510,7 +534,6 @@ class ScreenRecordService : Service() {
             }
         }
 
-        // Guard against services returning natural portrait bounds when the display is rotated to landscape
         if (isRotated && metrics.heightPixels > metrics.widthPixels) {
             val tmp = metrics.widthPixels
             metrics.widthPixels = metrics.heightPixels
@@ -519,13 +542,20 @@ class ScreenRecordService : Service() {
         return metrics
     }
 
-    private fun startServiceInForeground(paused: Boolean, elapsedMs: Long, includeMicrophoneType: Boolean) {
+    private fun startServiceInForeground(
+        paused: Boolean,
+        elapsedMs: Long,
+        includeMicrophoneType: Boolean,
+        includeCameraType: Boolean
+    ) {
         val notification = buildNotification(paused, elapsedMs)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val type = if (includeMicrophoneType) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (includeMicrophoneType) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (includeCameraType) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
             startForeground(NOTIFICATION_ID, notification, type)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -564,9 +594,10 @@ class ScreenRecordService : Service() {
         }
     }
 
-    private fun showCompletedPopupNotification(draft: PendingRecordingDraft) {
+    private fun showCompletedPopupNotification(saved: RecordingEntity) {
         val openPopupIntent = Intent(this, PostRecordPopupActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(PostRecordPopupActivity.EXTRA_SAVED_RECORDING_ID, saved.id)
         }
         val openPopupPending = PendingIntent.getActivity(
             this,
@@ -575,12 +606,12 @@ class ScreenRecordService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val savePending = PendingIntent.getActivity(
+        val editPending = PendingIntent.getActivity(
             this,
             602,
-            Intent(this, PostRecordPopupActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_SAVE)
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_EDIT_RECORDING_ID, saved.id)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -590,32 +621,33 @@ class ScreenRecordService : Service() {
             603,
             Intent(this, PostRecordPopupActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(PostRecordPopupActivity.EXTRA_SAVED_RECORDING_ID, saved.id)
                 putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_SHARE)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val editPending = PendingIntent.getActivity(
+        val galleryPending = PendingIntent.getActivity(
             this,
             604,
-            Intent(this, PostRecordPopupActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(PostRecordPopupActivity.EXTRA_AUTO_ACTION, PostRecordPopupActivity.ACTION_MODE_EDIT)
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_OPEN_TAB, "recordings")
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_COMPLETED_ID)
             .setSmallIcon(R.drawable.ic_notif_record)
-            .setContentTitle(getString(R.string.notif_completed_title))
-            .setContentText("${draft.suggestedName} • ${Formatters.formatDuration(draft.durationMs)}")
+            .setContentTitle(getString(R.string.popup2_title))
+            .setContentText("${saved.displayName} • ${Formatters.formatDuration(saved.durationMs)} • ${Formatters.formatFileSize(saved.fileSizeBytes)}")
             .setContentIntent(openPopupPending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_SOUND)
             .addAction(0, getString(R.string.popup_action_edit), editPending)
-            .addAction(0, getString(R.string.popup_action_save), savePending)
             .addAction(0, getString(R.string.popup_action_share), sharePending)
+            .addAction(0, getString(R.string.popup2_action_open_gallery), galleryPending)
             .build()
 
         try {
@@ -704,6 +736,7 @@ class ScreenRecordService : Service() {
         const val EXTRA_BITRATE = "extra_bitrate"
         const val EXTRA_AUDIO_SOURCE = "extra_audio_source"
         const val EXTRA_ORIENTATION = "extra_orientation"
+        const val EXTRA_RECORDING_MODE = "extra_recording_mode"
 
         fun sendAction(context: Context, action: String) {
             val intent = Intent(context, ScreenRecordService::class.java).apply {

@@ -18,6 +18,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,7 +60,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,12 +75,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.RecordingEntity
+import com.example.data.model.RecordingMode
 import com.example.recorder.FloatingBubbleService
 import com.example.recorder.RecordTileService
 import com.example.recorder.RecordingPhase
 import com.example.ui.MainViewModel
 import com.example.ui.PendingProjection
-import com.example.ui.components.PostRecordPopupDialog
+import com.example.ui.components.PostRecordGlassPopup
 import com.example.ui.screens.PreSaveEditScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
@@ -114,19 +120,31 @@ enum class AppTab(
 class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_QUICK_RECORD = "com.example.ACTION_QUICK_RECORD"
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_EDIT_RECORDING_ID = "extra_edit_recording_id"
+        const val EXTRA_PLAY_RECORDING_ID = "extra_play_recording_id"
     }
 
     private var quickRecordTrigger = mutableIntStateOf(0)
+    private var openTabRequest = mutableStateOf<String?>(null)
+    private var editRecordingRequest = mutableStateOf<Long?>(null)
+    private var playRecordingRequest = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (intent?.action == ACTION_QUICK_RECORD) {
-            quickRecordTrigger.intValue += 1
-        }
+        handleIncomingIntent(intent)
         setContent {
             MyApplicationTheme {
-                RekamLayarRoot(quickRecordTrigger = quickRecordTrigger.intValue)
+                RekamLayarRoot(
+                    quickRecordTrigger = quickRecordTrigger.intValue,
+                    openTabRequest = openTabRequest.value,
+                    onConsumeOpenTab = { openTabRequest.value = null },
+                    editRecordingRequest = editRecordingRequest.value,
+                    onConsumeEditRequest = { editRecordingRequest.value = null },
+                    playRecordingRequest = playRecordingRequest.value,
+                    onConsumePlayRequest = { playRecordingRequest.value = null }
+                )
             }
         }
     }
@@ -134,8 +152,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
         if (intent.action == ACTION_QUICK_RECORD) {
             quickRecordTrigger.intValue += 1
+        }
+        intent.getStringExtra(EXTRA_OPEN_TAB)?.let {
+            openTabRequest.value = it
+            intent.removeExtra(EXTRA_OPEN_TAB)
+        }
+        val editId = intent.getLongExtra(EXTRA_EDIT_RECORDING_ID, -1L)
+        if (editId > 0L) {
+            editRecordingRequest.value = editId
+            intent.removeExtra(EXTRA_EDIT_RECORDING_ID)
+        }
+        val playId = intent.getLongExtra(EXTRA_PLAY_RECORDING_ID, -1L)
+        if (playId > 0L) {
+            playRecordingRequest.value = playId
+            intent.removeExtra(EXTRA_PLAY_RECORDING_ID)
         }
     }
 }
@@ -143,15 +180,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RekamLayarRoot(
     quickRecordTrigger: Int,
+    openTabRequest: String?,
+    onConsumeOpenTab: () -> Unit,
+    editRecordingRequest: Long?,
+    onConsumeEditRequest: () -> Unit,
+    playRecordingRequest: Long?,
+    onConsumePlayRequest: () -> Unit,
     viewModel: MainViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
     val pendingDraft by viewModel.pendingDraft.collectAsStateWithLifecycle()
-    val postRecordDraft by viewModel.postRecordDraft.collectAsStateWithLifecycle()
+    val lastSavedRecording by viewModel.lastSavedRecording.collectAsStateWithLifecycle()
     val isSavingDraft by viewModel.isSavingDraft.collectAsStateWithLifecycle()
-    val isSavingPostRecord by viewModel.isSavingPostRecord.collectAsStateWithLifecycle()
     val allRecordings by viewModel.allRecordings.collectAsStateWithLifecycle()
     val filteredRecordings by viewModel.filteredRecordings.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -172,6 +214,44 @@ private fun RekamLayarRoot(
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    // Handle deep-link extras from Popup 1, Popup 2, and completion notifications
+    LaunchedEffect(openTabRequest) {
+        when (openTabRequest) {
+            "recordings" -> {
+                currentTab = AppTab.RECORDINGS
+                onConsumeOpenTab()
+            }
+            "settings" -> {
+                currentTab = AppTab.SETTINGS
+                onConsumeOpenTab()
+            }
+            "studio" -> {
+                currentTab = AppTab.STUDIO
+                onConsumeOpenTab()
+            }
+        }
+    }
+
+    LaunchedEffect(editRecordingRequest, allRecordings) {
+        val targetId = editRecordingRequest ?: return@LaunchedEffect
+        val item = allRecordings.firstOrNull { it.id == targetId }
+        if (item != null) {
+            viewModel.clearLastSavedRecording()
+            viewModel.openEditorForRecording(item)
+            onConsumeEditRequest()
+        }
+    }
+
+    LaunchedEffect(playRecordingRequest, allRecordings) {
+        val targetId = playRecordingRequest ?: return@LaunchedEffect
+        val item = allRecordings.firstOrNull { it.id == targetId }
+        if (item != null) {
+            viewModel.clearLastSavedRecording()
+            playingRecordingId = item.id
+            onConsumePlayRequest()
         }
     }
 
@@ -228,12 +308,24 @@ private fun RekamLayarRoot(
         if (needsMic && grants[Manifest.permission.RECORD_AUDIO] == false) {
             viewModel.notifyMessage(context.getString(R.string.msg_permission_mic_denied))
         }
+        val needsCam = settings.recordingMode == RecordingMode.CAMERA_ONLY ||
+            settings.recordingMode == RecordingMode.SCREEN_AND_CAM
+        if (needsCam && grants[Manifest.permission.CAMERA] == false) {
+            viewModel.notifyMessage(context.getString(R.string.msg_camera_permission_needed))
+            if (settings.recordingMode == RecordingMode.CAMERA_ONLY) {
+                return@rememberLauncherForActivityResult
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             grants[Manifest.permission.POST_NOTIFICATIONS] == false
         ) {
             viewModel.notifyMessage(context.getString(R.string.msg_permission_notif_hint))
         }
-        launchScreenCapturePrompt()
+        if (settings.recordingMode == RecordingMode.CAMERA_ONLY) {
+            viewModel.startCameraOnlyWithCountdown()
+        } else {
+            launchScreenCapturePrompt()
+        }
     }
 
     fun requestStartRecording() {
@@ -243,6 +335,13 @@ private fun RekamLayarRoot(
         ) {
             needed.add(Manifest.permission.RECORD_AUDIO)
         }
+        val needsCam = settings.recordingMode == RecordingMode.CAMERA_ONLY ||
+            settings.recordingMode == RecordingMode.SCREEN_AND_CAM
+        if (needsCam &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.CAMERA)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -251,12 +350,13 @@ private fun RekamLayarRoot(
 
         if (needed.isNotEmpty()) {
             permissionsLauncher.launch(needed.toTypedArray())
+        } else if (settings.recordingMode == RecordingMode.CAMERA_ONLY) {
+            viewModel.startCameraOnlyWithCountdown()
         } else {
             launchScreenCapturePrompt()
         }
     }
 
-    // Storage Access Framework folder picker for SD Card / USB / External SSD
     val safFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
@@ -271,15 +371,42 @@ private fun RekamLayarRoot(
         }
     }
 
-    // Overlay permission launcher for the semi-transparent auto-hide floating bubble
+    var pendingOpenPopupAfterOverlay by remember { mutableStateOf(false) }
+
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         if (FloatingBubbleService.canDrawOverlays(context)) {
-            viewModel.setFloatingBubbleEnabled(true)
+            if (pendingOpenPopupAfterOverlay) {
+                pendingOpenPopupAfterOverlay = false
+                FloatingBubbleService.showPreRecordPopup(context)
+            } else {
+                viewModel.setFloatingBubbleEnabled(true)
+            }
         } else {
+            pendingOpenPopupAfterOverlay = false
             viewModel.setFloatingBubbleEnabled(false)
             viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
+        }
+    }
+
+    fun openFloatingPopup1() {
+        if (FloatingBubbleService.canDrawOverlays(context)) {
+            FloatingBubbleService.showPreRecordPopup(context)
+        } else {
+            pendingOpenPopupAfterOverlay = true
+            viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                try {
+                    overlayPermissionLauncher.launch(intent)
+                } catch (_: Exception) {
+                    pendingOpenPopupAfterOverlay = false
+                }
+            }
         }
     }
 
@@ -291,6 +418,7 @@ private fun RekamLayarRoot(
         if (FloatingBubbleService.canDrawOverlays(context)) {
             viewModel.setFloatingBubbleEnabled(true)
         } else {
+            pendingOpenPopupAfterOverlay = false
             viewModel.notifyMessage(context.getString(R.string.msg_overlay_permission_needed))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val intent = Intent(
@@ -308,7 +436,6 @@ private fun RekamLayarRoot(
         }
     }
 
-    // Handle Quick Settings Tile & launcher shortcut triggers
     LaunchedEffect(quickRecordTrigger) {
         if (quickRecordTrigger > 0 && sessionState.phase == RecordingPhase.IDLE && pendingDraft == null) {
             currentTab = AppTab.STUDIO
@@ -362,7 +489,7 @@ private fun RekamLayarRoot(
         }
     }
 
-    // Priority Overlay 1: Edit Before Save / Trim Editor
+    // Priority Overlay 1: Edit / Trim Editor
     val activeDraft = pendingDraft
     if (activeDraft != null) {
         PreSaveEditScreen(
@@ -419,7 +546,7 @@ private fun RekamLayarRoot(
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = Color(0xFF0D1116),
                         tonalElevation = 0.dp
                     ) {
                         AppTab.entries.forEach { tab ->
@@ -443,9 +570,9 @@ private fun RekamLayarRoot(
                                     selectedIconColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
                                     selectedTextColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
                                     indicatorColor = if (tab == AppTab.STUDIO) {
-                                        MaterialTheme.colorScheme.primaryContainer
+                                        SignalCrimson.copy(alpha = 0.16f)
                                     } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                        ElectricCyan.copy(alpha = 0.16f)
                                     },
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -464,7 +591,7 @@ private fun RekamLayarRoot(
                         .padding(innerPadding)
                 ) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = Color(0xFF0D1116),
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         AppTab.entries.forEach { tab ->
@@ -488,9 +615,9 @@ private fun RekamLayarRoot(
                                     selectedIconColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
                                     selectedTextColor = if (tab == AppTab.STUDIO) SignalCrimson else ElectricCyan,
                                     indicatorColor = if (tab == AppTab.STUDIO) {
-                                        MaterialTheme.colorScheme.primaryContainer
+                                        SignalCrimson.copy(alpha = 0.16f)
                                     } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                        ElectricCyan.copy(alpha = 0.16f)
                                     }
                                 ),
                                 modifier = Modifier.testTag("rail_${tab.route}")
@@ -512,6 +639,7 @@ private fun RekamLayarRoot(
                             availableVolumes = availableVolumes,
                             viewModel = viewModel,
                             onStartRecord = ::requestStartRecording,
+                            onOpenFloatingPopup = ::openFloatingPopup1,
                             onToggleFloatingBubble = ::toggleFloatingBubble,
                             onRequestAddQsTile = ::requestAddQuickSettingsTile,
                             onPickCustomSafFolder = { safFolderLauncher.launch(null) },
@@ -537,6 +665,7 @@ private fun RekamLayarRoot(
                     availableVolumes = availableVolumes,
                     viewModel = viewModel,
                     onStartRecord = ::requestStartRecording,
+                    onOpenFloatingPopup = ::openFloatingPopup1,
                     onToggleFloatingBubble = ::toggleFloatingBubble,
                     onRequestAddQsTile = ::requestAddQuickSettingsTile,
                     onPickCustomSafFolder = { safFolderLauncher.launch(null) },
@@ -550,21 +679,44 @@ private fun RekamLayarRoot(
         }
     }
 
-    val inlinePopupDraft = postRecordDraft
-    if (inlinePopupDraft != null && activeDraft == null) {
-        PostRecordPopupDialog(
-            draft = inlinePopupDraft,
-            storageLabel = storageInfo.activeLabel,
-            isBusy = isSavingPostRecord,
-            onEdit = { viewModel.editPostRecordDraft() },
-            onSave = { viewModel.savePostRecordDraft(inlinePopupDraft) },
-            onShare = {
-                viewModel.savePostRecordDraft(inlinePopupDraft) { saved ->
-                    shareRecording(saved)
-                }
-            },
-            onDiscard = { viewModel.discardPostRecordDraft(inlinePopupDraft) }
-        )
+    // Inline Glassmorphism Popup 2 when recording finishes while app is in foreground
+    val savedPopup = lastSavedRecording
+    if (savedPopup != null && activeDraft == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = viewModel::clearLastSavedRecording
+                )
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            PostRecordGlassPopup(
+                recording = savedPopup,
+                visible = true,
+                useTranslucentGlass = true,
+                onPlay = {
+                    viewModel.clearLastSavedRecording()
+                    playingRecordingId = savedPopup.id
+                },
+                onEdit = {
+                    viewModel.clearLastSavedRecording()
+                    viewModel.openEditorForRecording(savedPopup)
+                },
+                onShare = {
+                    viewModel.clearLastSavedRecording()
+                    shareRecording(savedPopup)
+                },
+                onOpenGallery = {
+                    viewModel.clearLastSavedRecording()
+                    currentTab = AppTab.RECORDINGS
+                },
+                onDismiss = viewModel::clearLastSavedRecording
+            )
+        }
     }
 
     if (showQsHelpDialog) {
@@ -596,6 +748,7 @@ private fun TabContent(
     availableVolumes: List<com.example.data.local.DetectedStorageVolume>,
     viewModel: MainViewModel,
     onStartRecord: () -> Unit,
+    onOpenFloatingPopup: () -> Unit,
     onToggleFloatingBubble: (Boolean) -> Unit,
     onRequestAddQsTile: () -> Unit,
     onPickCustomSafFolder: () -> Unit,
@@ -616,11 +769,13 @@ private fun TabContent(
             onPauseResume = viewModel::togglePauseResume,
             onStopRecord = viewModel::stopRecording,
             onCancelCountdown = viewModel::cancelCountdown,
+            onSelectMode = viewModel::setRecordingMode,
+            onToggleMic = viewModel::toggleMicQuick,
             onSelectAudio = viewModel::setAudioSource,
             onSelectResolution = viewModel::setResolution,
             onSelectFps = viewModel::setFps,
             onSelectCountdown = viewModel::setCountdownSeconds,
-            onToggleEditBeforeSave = viewModel::setEditBeforeSave,
+            onOpenFloatingPopup = onOpenFloatingPopup,
             onRequestAddQsTile = onRequestAddQsTile,
             onOpenRecording = onPlayRecording,
             onNavigateToRecordings = { onSwitchTab(AppTab.RECORDINGS) },
