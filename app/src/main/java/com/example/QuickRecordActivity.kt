@@ -144,9 +144,17 @@ class QuickRecordActivity : ComponentActivity() {
 
         // When launched from QS Tile with overlay permission, delegate directly to real floating Popup 1
         if (showPopup1 && !skipPopup && !forceInline && FloatingBubbleService.canDrawOverlays(this)) {
-            FloatingBubbleService.showPreRecordPopup(this)
-            finishSilently()
-            return
+            val launched = FloatingBubbleService.showPreRecordPopup(this)
+            if (launched) {
+                // Keep transparent host alive briefly so startForeground() gets foreground exemption on Android 14+
+                lifecycleScope.launch {
+                    delay(140L)
+                    if (!isFinishing && !isDestroyed) {
+                        finishSilently()
+                    }
+                }
+                return
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !skipPopup) {

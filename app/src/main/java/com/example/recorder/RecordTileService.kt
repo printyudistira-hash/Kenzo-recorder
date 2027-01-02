@@ -55,17 +55,24 @@ class RecordTileService : TileService() {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(QuickRecordActivity.EXTRA_SHOW_POPUP1, true)
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val pendingIntent = PendingIntent.getActivity(
-                        this,
-                        901,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    startActivityAndCollapse(pendingIntent)
-                } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(intent)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val pendingIntent = PendingIntent.getActivity(
+                            this,
+                            901,
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        startActivityAndCollapse(pendingIntent)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        startActivityAndCollapse(intent)
+                    }
+                } catch (_: Exception) {
+                    try {
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                    }
                 }
             }
         }
@@ -110,7 +117,10 @@ class RecordTileService : TileService() {
                 }
             }
         }
-        tile.updateTile()
+        try {
+            tile.updateTile()
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {

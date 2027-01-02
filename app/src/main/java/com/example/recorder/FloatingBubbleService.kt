@@ -479,6 +479,10 @@ class FloatingBubbleService : Service() {
                 if (p != null) p.x to p.y else 0 to 0
             }
         ).apply {
+            // CRITICAL: WindowRecomposer looks up ViewTree owners from the WindowManager root view
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
             addView(
                 composeView,
                 FrameLayout.LayoutParams(
@@ -799,20 +803,27 @@ class FloatingBubbleService : Service() {
 
     private fun startForegroundCompat() {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
+            // Avoid fatal ForegroundServiceStartNotAllowedException / SecurityException on strict OEM ROMs
         }
     }
 
     private fun stopForegroundCompat() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
     }
 
     private fun createNotificationChannel() {
@@ -957,26 +968,48 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        fun showPreRecordPopup(context: Context) {
-            if (!canDrawOverlays(context)) return
+        fun showPreRecordPopup(context: Context): Boolean {
+            if (!canDrawOverlays(context)) return false
+            val active = instance
+            if (active != null) {
+                active.mainHandler.post {
+                    active.startForegroundCompat()
+                    active.showPreRecordOverlay()
+                }
+                return true
+            }
             val intent = Intent(context, FloatingBubbleService::class.java).apply {
                 action = ACTION_SHOW_PRE_RECORD
             }
-            try {
+            return try {
                 ContextCompat.startForegroundService(context, intent)
+                true
             } catch (_: Exception) {
+                try {
+                    context.startService(intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 
-        fun showPostRecordPopup(context: Context, recordingId: Long) {
-            if (!canDrawOverlays(context)) return
+        fun showPostRecordPopup(context: Context, recordingId: Long): Boolean {
+            if (!canDrawOverlays(context)) return false
             val intent = Intent(context, FloatingBubbleService::class.java).apply {
                 action = ACTION_SHOW_POST_RECORD
                 putExtra(EXTRA_RECORDING_ID, recordingId)
             }
-            try {
+            return try {
                 ContextCompat.startForegroundService(context, intent)
+                true
             } catch (_: Exception) {
+                try {
+                    context.startService(intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 
