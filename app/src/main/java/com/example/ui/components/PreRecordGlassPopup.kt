@@ -146,31 +146,31 @@ fun PreRecordGlassPopup(
             osBlurActive = osBlurActive,
             useTranslucentGlass = useTranslucentGlass,
             isPopup2Style = false,
-            accentGlowCenter = Offset(0.20f, 0.04f),
-            accentGlowAlpha = 0.22f,
+            accentGlowCenter = Offset(0.18f, 0.06f),
+            accentGlowAlpha = 0.24f,
             modifier = Modifier
-                .widthIn(min = 252.dp, max = 320.dp)
+                .widthIn(min = 268.dp, max = 352.dp)
                 .fillMaxWidth()
                 .testTag("glass_popup_pre_record")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 13.dp, end = 13.dp, top = 10.dp, bottom = 13.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                    .padding(start = 15.dp, end = 15.dp, top = 11.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Top Handle + Header Row
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .width(34.dp)
                             .height(3.5.dp)
                             .clip(CircleShape)
-                            .background(Color(0xB89AD4E4))
+                            .background(Color(0xC8A6D9E8))
                     )
 
                     Row(
@@ -180,21 +180,21 @@ fun PreRecordGlassPopup(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(33.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0x660D3847))
-                                    .border(1.dp, Color(0x6600E5FF), CircleShape),
+                                    .background(Color(0x9E0D3847))
+                                    .border(0.65.dp, Color(0x702AF3FF), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Videocam,
                                     contentDescription = null,
-                                    tint = Color(0xFF1DF2FF),
+                                    tint = Color(0xFF28F5FF),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -243,7 +243,7 @@ fun PreRecordGlassPopup(
                 // 3 Horizontal Recording Mode Cards matching Reference 1
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     RecordingModeCard(
                         label = stringResource(R.string.mode_screen_and_cam),
@@ -305,9 +305,9 @@ fun PreRecordGlassPopup(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xA6162433))
-                                .border(0.9.dp, Color(0x456CEBFF), RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Color(0xD6122130))
+                                .border(0.55.dp, Color(0x4C6CEBFF), RoundedCornerShape(15.dp))
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -367,9 +367,9 @@ fun PreRecordGlassPopup(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xA6162433))
-                                .border(0.9.dp, Color(0x456CEBFF), RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Color(0xD6122130))
+                                .border(0.55.dp, Color(0x4C6CEBFF), RoundedCornerShape(15.dp))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             AudioSourceOption.entries.forEach { src ->
@@ -421,7 +421,7 @@ fun PreRecordGlassPopup(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 1.dp),
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -441,7 +441,7 @@ fun PreRecordGlassPopup(
                         active = micEnabled,
                         modifier = Modifier
                             .weight(1f)
-                            .height(32.dp)
+                            .height(34.dp)
                     )
 
                     GlassMicCircleButton(
@@ -456,37 +456,43 @@ fun PreRecordGlassPopup(
                     )
                 }
 
-                // Wide Glowing Capsule Start Recording Button matching Reference 1
+                // Wide Glowing Capsule Start Recording Button with lush Gaussian INNER glow + clean outer rim
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 2.dp)
                         .height(46.dp)
-                        .drawBehind {
-                            drawRoundRect(
-                                color = ElectricCyan.copy(alpha = 0.25f),
-                                topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
-                                size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                                cornerRadius = CornerRadius(size.height / 2f + 2.dp.toPx()),
-                                style = Stroke(width = 5.dp.toPx())
-                            )
-                        }
+                        .softNeonGlow(
+                            color = Color(0xFF28F2FF),
+                            cornerRadius = 23.dp,
+                            blurRadius = 2.4.dp,
+                            strokeWidth = 0.9.dp,
+                            alpha = 0.15f
+                        )
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0x961D3A4A),
-                                    Color(0x88132632),
-                                    Color(0x960F2430)
+                                    Color(0xD9162E3D),
+                                    Color(0xE00C1C28),
+                                    Color(0xD90A2130)
                                 )
                             )
                         )
+                        .softInnerGlow(
+                            color = Color(0xFF2CF4FF),
+                            cornerRadius = 23.dp,
+                            blurRadius = 11.dp,
+                            spread = 7.dp,
+                            alpha = 0.68f
+                        )
                         .border(
-                            width = 1.6.dp,
+                            width = 0.9.dp,
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xCC3CEBFF),
-                                    Color(0xFF6EFBFF),
-                                    Color(0xCC3CEBFF)
+                                    Color(0xE63CEBFF),
+                                    Color(0xFF88FCFF),
+                                    Color(0xE63CEBFF)
                                 )
                             ),
                             shape = CircleShape
@@ -505,7 +511,13 @@ fun PreRecordGlassPopup(
                         Box(
                             modifier = Modifier
                                 .size(15.dp)
-                                .shadow(6.dp, CircleShape, spotColor = SignalCrimson)
+                                .softNeonGlow(
+                                    color = SignalCrimson,
+                                    cornerRadius = 8.dp,
+                                    blurRadius = 6.dp,
+                                    strokeWidth = 2.dp,
+                                    alpha = 0.72f
+                                )
                                 .clip(CircleShape)
                                 .background(SignalCrimson)
                         )
@@ -533,10 +545,10 @@ private fun GlassChoiceChip(
         modifier = modifier
             .height(29.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color(0x6600D5E8) else Color(0x2EFFFFFF))
+            .background(if (selected) Color(0x8000D5E8) else Color(0x3DFFFFFF))
             .border(
-                width = if (selected) 1.1.dp else 0.7.dp,
-                color = if (selected) ElectricCyanGlow else Color(0x33FFFFFF),
+                width = if (selected) 0.75.dp else 0.5.dp,
+                color = if (selected) ElectricCyanGlow else Color(0x38FFFFFF),
                 shape = RoundedCornerShape(9.dp)
             )
             .clickable(onClick = onClick),
@@ -576,8 +588,18 @@ private fun GlassHeaderIconButton(
             modifier = Modifier
                 .size(27.dp)
                 .clip(CircleShape)
-                .background(Color(0x4A3A4F62))
-                .border(0.9.dp, Color(0x4AFFFFFF), CircleShape),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xA631475B), Color(0xA61D2E3E))
+                    )
+                )
+                .border(
+                    width = 0.55.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0x66FFFFFF), Color(0x20FFFFFF))
+                    ),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -605,41 +627,54 @@ fun RecordingModeCard(
     val bgBrush = if (selected) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0x94169FB8),
-                Color(0x88105C70),
-                Color(0x900D4454)
+                Color(0xC2179FB8),
+                Color(0xB80E5C70),
+                Color(0xC20A3D4D)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0x5263788D),
-                Color(0x46415467)
+                Color(0xA8263A4E),
+                Color(0xB2162534)
             )
         )
     }
 
     Box(
         modifier = modifier
-            .height(if (compact) 73.dp else 86.dp)
+            .height(if (compact) 74.dp else 86.dp)
             .then(
                 if (selected) {
-                    Modifier.drawBehind {
-                        drawRoundRect(
-                            color = ElectricCyanGlow.copy(alpha = 0.28f),
-                            topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
-                            size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                            cornerRadius = CornerRadius((if (compact) 16.dp else 19.dp).toPx()),
-                            style = Stroke(width = (if (compact) 5.dp else 6.dp).toPx())
-                        )
-                    }
+                    Modifier.softNeonGlow(
+                        color = Color(0xFF3BF7FF),
+                        cornerRadius = if (compact) 15.dp else 18.dp,
+                        blurRadius = 2.4.dp,
+                        strokeWidth = 0.9.dp,
+                        alpha = 0.16f
+                    )
                 } else Modifier
             )
             .clip(shape)
             .background(bgBrush)
+            .softInnerGlow(
+                color = if (selected) Color(0xFF3BF7FF) else Color(0xFFB5E6F5),
+                cornerRadius = if (compact) 15.dp else 18.dp,
+                blurRadius = if (selected) 10.dp else 6.dp,
+                spread = if (selected) 6.dp else 2.5.dp,
+                alpha = if (selected) 0.72f else 0.14f
+            )
             .border(
-                width = if (selected) (if (compact) 1.7.dp else 2.dp) else 0.9.dp,
-                color = if (selected) Color(0xFF5AF4FF) else Color(0x38FFFFFF),
+                width = if (selected) (if (compact) 0.95.dp else 1.15.dp) else 0.55.dp,
+                brush = if (selected) {
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF88FCFF), Color(0xFF28ECFF))
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x52FFFFFF), Color(0x18FFFFFF))
+                    )
+                },
                 shape = shape
             )
             .clickable(onClick = onClick)
@@ -655,7 +690,7 @@ fun RecordingModeCard(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (selected) Color(0xFF3BF7FF) else Color(0xFF14EBFF),
+                    tint = if (selected) Color(0xFF5CF9FF) else Color(0xFF19ECFF),
                     modifier = Modifier.size(if (compact) 25.dp else 30.dp)
                 )
                 if (badgeIcon != null) {
@@ -665,13 +700,13 @@ fun RecordingModeCard(
                             .size(if (compact) 13.dp else 15.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF0D4454))
-                            .border(0.9.dp, Color(0xFF3BF7FF), CircleShape),
+                            .border(0.6.dp, Color(0xFF5CF9FF), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = badgeIcon,
                             contentDescription = null,
-                            tint = Color(0xFF3BF7FF),
+                            tint = Color(0xFF5CF9FF),
                             modifier = Modifier.size(if (compact) 8.dp else 9.dp)
                         )
                     }
@@ -706,14 +741,25 @@ private fun GlassDropdownPill(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x5A677C91),
-                        Color(0x4E46586B)
+                        Color(0xAB273B4F),
+                        Color(0xB5162534)
                     )
                 )
             )
+            .softInnerGlow(
+                color = if (expanded) ElectricCyanGlow else Color(0xFFB5E6F5),
+                cornerRadius = 21.dp,
+                blurRadius = 6.dp,
+                spread = 2.5.dp,
+                alpha = if (expanded) 0.34f else 0.14f
+            )
             .border(
-                width = if (expanded) 1.2.dp else 0.9.dp,
-                color = if (expanded) ElectricCyanGlow else Color(0x3DFFFFFF),
+                width = if (expanded) 0.8.dp else 0.55.dp,
+                brush = if (expanded) {
+                    Brush.horizontalGradient(listOf(ElectricCyanGlow, Color(0xFF7AFBFF)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x18FFFFFF)))
+                },
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
@@ -725,7 +771,7 @@ private fun GlassDropdownPill(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xFF1CEBFF),
+            tint = Color(0xFF28F0FF),
             modifier = Modifier.size(18.dp)
         )
         Text(
@@ -762,14 +808,18 @@ fun GlassMicCircleButton(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x523F5366),
-                        Color(0x4A2B3A49)
+                        Color(0xAD273B4F),
+                        Color(0xB8152332)
                     )
                 )
             )
             .border(
-                width = 1.dp,
-                color = if (micOn && highlight) Color(0x554BEFFF) else Color(0x3DFFFFFF),
+                width = 0.6.dp,
+                brush = if (micOn && highlight) {
+                    Brush.verticalGradient(listOf(Color(0x884BF6FF), Color(0x3828D5E8)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0x54FFFFFF), Color(0x1CFFFFFF)))
+                },
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
@@ -781,7 +831,7 @@ fun GlassMicCircleButton(
             contentDescription = stringResource(R.string.cd_toggle_mic),
             tint = when {
                 !micOn -> SignalCrimson
-                highlight -> Color(0xFF1EF0FF)
+                highlight -> Color(0xFF2AF4FF)
                 else -> TungstenWhite
             },
             modifier = Modifier.size(size * 0.48f)
@@ -790,15 +840,15 @@ fun GlassMicCircleButton(
 }
 
 /**
- * Tapered real-time cyan equalizer matching Reference Image 1's iconic silhouette,
- * driven strictly by actual AudioRecord RMS amplitude.
+ * Lively tapered cyan equalizer closely matching Reference Image 1's iconic mountain silhouette,
+ * pulsing strongly with real AudioRecord RMS amplitude when active.
  */
 @Composable
 fun RealtimeAudioVisualizer(
     amplitude: Float,
     active: Boolean,
     modifier: Modifier = Modifier,
-    barCount: Int = 18
+    barCount: Int = 20
 ) {
     val smoothAmp by animateFloatAsState(
         targetValue = if (active) amplitude.coerceIn(0f, 1f) else 0f,
@@ -808,20 +858,20 @@ fun RealtimeAudioVisualizer(
 
     Canvas(modifier = modifier) {
         val spacing = size.width / barCount.toFloat()
-        val barWidth = (spacing * 0.50f).coerceAtLeast(3.5f)
-        val peakIdx = barCount * 0.34f // Matches Reference 1 peak toward left-center
+        val barWidth = (spacing * 0.48f).coerceAtLeast(3.dp.toPx())
+        val peakIdx = barCount * 0.36f // Matches Reference peak slightly left-of-center
         val maxHeight = size.height
 
         for (i in 0 until barCount) {
             val normalizedPos = i.toFloat() / (barCount - 1).coerceAtLeast(1)
-            val distFromPeak = kotlin.math.abs(i - peakIdx) / (barCount * 0.55f)
-            val shapeEnvelope = (1f - distFromPeak * distFromPeak * 0.72f).coerceIn(0.24f, 1f)
-            val dynamicMod = 0.68f + 0.32f * kotlin.math.abs(kotlin.math.sin(i * 0.95f + smoothAmp * 7f))
+            val distFromPeak = kotlin.math.abs(i - peakIdx) / (barCount * 0.48f)
+            val gaussian = kotlin.math.exp((-distFromPeak * distFromPeak * 1.45f).toDouble()).toFloat()
+            val harmonic = 0.72f + 0.28f * kotlin.math.abs(kotlin.math.sin(i * 1.15f + smoothAmp * 8f))
 
             val heightRatio = if (active) {
-                // Keeps graceful idle contour while pulsing strongly with real microphone audio
-                val baseContour = 0.20f + 0.42f * shapeEnvelope
-                (baseContour * 0.55f + smoothAmp * 0.90f * shapeEnvelope * dynamicMod).coerceIn(0.18f, 1f)
+                // Iconic tapered wave visible even during quiet rooms; boosts vividly on real speech
+                val idleContour = (0.20f + 0.62f * gaussian * (0.78f + 0.22f * harmonic)).coerceIn(0.18f, 0.80f)
+                (idleContour * 0.82f + smoothAmp * 0.58f * gaussian * harmonic).coerceIn(0.18f, 1f)
             } else {
                 0.14f
             }
@@ -830,16 +880,27 @@ fun RealtimeAudioVisualizer(
             val left = i * spacing + (spacing - barWidth) / 2f
             val top = (maxHeight - barH) / 2f
 
-            // Reference 1: bright glowing cyan on left/center tapering to deep muted teal on right
-            val fadeRight = (1f - normalizedPos * 0.72f).coerceIn(0.22f, 1f)
-            val barAlpha = if (active) (fadeRight * (0.65f + 0.35f * smoothAmp)).coerceIn(0.22f, 1f) else 0.22f
+            // Reference: bright glowing neon cyan on left/center tapering to deep muted teal on right
+            val fadeRight = (1f - normalizedPos * 0.68f).coerceIn(0.26f, 1f)
+            val barAlpha = if (active) (fadeRight * (0.76f + 0.24f * smoothAmp)).coerceIn(0.24f, 1f) else 0.24f
+            val barColor = if (normalizedPos < 0.62f) {
+                Color(0xFF28F5FF).copy(alpha = barAlpha)
+            } else {
+                Color(0xFF138699).copy(alpha = barAlpha)
+            }
+
+            // Soft glow aura behind prominent cyan bars
+            if (active && normalizedPos < 0.68f && heightRatio > 0.35f) {
+                drawRoundRect(
+                    color = Color(0xFF28F5FF).copy(alpha = barAlpha * 0.22f),
+                    topLeft = Offset(left - 1.5.dp.toPx(), top - 1.5.dp.toPx()),
+                    size = Size(barWidth + 3.dp.toPx(), barH + 3.dp.toPx()),
+                    cornerRadius = CornerRadius((barWidth + 3.dp.toPx()) / 2f)
+                )
+            }
 
             drawRoundRect(
-                color = if (normalizedPos < 0.65f) {
-                    Color(0xFF1CF0FF).copy(alpha = barAlpha)
-                } else {
-                    Color(0xFF0E7D8C).copy(alpha = barAlpha)
-                },
+                color = barColor,
                 topLeft = Offset(left, top),
                 size = Size(barWidth, barH),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)

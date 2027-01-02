@@ -2,7 +2,10 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,6 +70,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -186,9 +193,9 @@ fun PostRecordGlassPopup(
             useTranslucentGlass = useTranslucentGlass,
             isPopup2Style = true,
             accentGlowCenter = Offset(0.50f, 0.22f),
-            accentGlowAlpha = 0.26f,
+            accentGlowAlpha = 0.28f,
             modifier = Modifier
-                .widthIn(min = 252.dp, max = 326.dp)
+                .widthIn(min = 268.dp, max = 354.dp)
                 .fillMaxWidth()
                 .testTag("glass_popup_post_record")
         ) {
@@ -213,8 +220,18 @@ fun PostRecordGlassPopup(
                     modifier = Modifier
                         .size(29.dp)
                         .clip(CircleShape)
-                        .background(Color(0x4D344C60))
-                        .border(1.dp, Color(0x52FFFFFF), CircleShape),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xA631475B), Color(0xA61D2E3E))
+                            )
+                        )
+                        .border(
+                            width = 0.55.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0x66FFFFFF), Color(0x20FFFFFF))
+                            ),
+                            shape = CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -229,31 +246,62 @@ fun PostRecordGlassPopup(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 15.dp, end = 15.dp, top = 24.dp, bottom = 15.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                // Animated glowing cyan checkmark circle with halo bloom (Reference 2)
+                // Animated glowing cyan checkmark circle with Gaussian BlurMaskFilter halo + inner bloom (Reference 2)
                 Box(
-                    modifier = Modifier.size((71f * ringScale.value).dp),
+                    modifier = Modifier
+                        .size((72f * ringScale.value).dp)
+                        .drawWithCache {
+                            val ringRadius = (size.minDimension / 2f) - 3.dp.toPx()
+                            val wideBloomPaint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    style = Paint.Style.STROKE
+                                    strokeWidth = 9.dp.toPx()
+                                    color = Color(0xFF00EEFF).copy(alpha = 0.56f).toArgb()
+                                    maskFilter = BlurMaskFilter(11.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                                }
+                            } else null
+                            val innerRimPaint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    style = Paint.Style.STROKE
+                                    strokeWidth = 4.5.dp.toPx()
+                                    color = Color(0xFF6EFBFF).copy(alpha = 0.72f).toArgb()
+                                    maskFilter = BlurMaskFilter(3.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                                }
+                            } else null
+                            onDrawBehind {
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                if (wideBloomPaint != null && innerRimPaint != null) {
+                                    drawIntoCanvas { canvas ->
+                                        canvas.nativeCanvas.drawCircle(cx, cy, ringRadius, wideBloomPaint)
+                                        canvas.nativeCanvas.drawCircle(cx, cy, ringRadius, innerRimPaint)
+                                    }
+                                } else {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(Color(0x6600E5FF), Color.Transparent)
+                                        ),
+                                        radius = (size.minDimension / 2f) * 1.45f
+                                    )
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val radius = size.minDimension / 2f
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color(0x5900E5FF), Color.Transparent)
-                            ),
-                            radius = radius * 1.45f
-                        )
-                        drawCircle(
-                            color = Color(0x660E2E3C),
+                            color = Color(0x700B2A38),
                             radius = radius - 3.dp.toPx()
                         )
                         drawCircle(
-                            color = Color(0xFF28F5FF),
+                            color = Color(0xFF3BF7FF),
                             radius = radius - 3.dp.toPx(),
-                            style = Stroke(width = 3.6.dp.toPx())
+                            style = Stroke(width = 2.2.dp.toPx())
                         )
 
                         val path = Path().apply {
@@ -308,12 +356,25 @@ fun PostRecordGlassPopup(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0x474B6174),
-                                    Color(0x3D2E4253)
+                                    Color(0xA6293D50),
+                                    Color(0xAD182938)
                                 )
                             )
                         )
-                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(15.dp))
+                        .softInnerGlow(
+                            color = Color(0xFFB8ECFF),
+                            cornerRadius = 15.dp,
+                            blurRadius = 6.dp,
+                            spread = 2.5.dp,
+                            alpha = 0.16f
+                        )
+                        .border(
+                            width = 0.6.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0x4DFFFFFF), Color(0x18FFFFFF))
+                            ),
+                            shape = RoundedCornerShape(15.dp)
+                        )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onPlay()
@@ -420,7 +481,9 @@ fun PostRecordGlassPopup(
 
                 // 3 Bottom Action Buttons: Edit, Bagikan, Buka Galeri (brightest glowing electric cyan)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GlassPopupActionButton(
@@ -475,16 +538,16 @@ private fun GlassPopupActionButton(
     val bgBrush = if (highlighted) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xD900CBE6),
-                Color(0xC2008FA8),
-                Color(0xCC00718A)
+                Color(0xEB00D0EB),
+                Color(0xDE008FA8),
+                Color(0xE6006B82)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0x663B5266),
-                Color(0x521F2F3F)
+                Color(0xB3283D50),
+                Color(0xBD172636)
             )
         )
     }
@@ -494,22 +557,31 @@ private fun GlassPopupActionButton(
             .height(58.dp)
             .then(
                 if (highlighted) {
-                    Modifier.drawBehind {
-                        drawRoundRect(
-                            color = ElectricCyanGlow.copy(alpha = 0.42f),
-                            topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
-                            size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                            cornerRadius = CornerRadius(21.dp.toPx()),
-                            style = Stroke(width = 6.dp.toPx())
-                        )
-                    }
+                    Modifier.softNeonGlow(
+                        color = ElectricCyanGlow,
+                        cornerRadius = 19.dp,
+                        blurRadius = 3.dp,
+                        strokeWidth = 1.dp,
+                        alpha = 0.22f
+                    )
                 } else Modifier
             )
             .clip(shape)
             .background(bgBrush)
+            .softInnerGlow(
+                color = if (highlighted) Color(0xFF75FDFF) else Color(0xFFB8ECFF),
+                cornerRadius = 19.dp,
+                blurRadius = if (highlighted) 10.dp else 6.dp,
+                spread = if (highlighted) 6.dp else 2.8.dp,
+                alpha = if (highlighted) 0.74f else 0.20f
+            )
             .border(
-                width = if (highlighted) 1.7.dp else 0.9.dp,
-                color = if (highlighted) Color(0xFFB5FDFF) else Color(0x4DFFFFFF),
+                width = if (highlighted) 0.95.dp else 0.55.dp,
+                brush = if (highlighted) {
+                    Brush.verticalGradient(listOf(Color(0xFFC8FEFF), Color(0xFF5AF6FF)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x18FFFFFF)))
+                },
                 shape = shape
             )
             .clickable(onClick = onClick)

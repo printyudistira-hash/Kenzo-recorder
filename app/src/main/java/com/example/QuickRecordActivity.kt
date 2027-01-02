@@ -188,7 +188,7 @@ class QuickRecordActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.25f))
-                            .padding(horizontal = 28.dp),
+                            .padding(horizontal = 22.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         PreRecordGlassPopup(

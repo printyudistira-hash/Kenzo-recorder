@@ -301,9 +301,8 @@ class FloatingBubbleService : Service() {
 
     private fun attachGlassPopupWindow(isPostRecord: Boolean) {
         val screen = getUsableScreenSize()
-        val targetWidth = ((screen.first - dp(24)) * 0.85f).toInt().coerceIn(dp(258), dp(330))
-        val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+        val cardWidth = ((screen.first - dp(36)) * 0.85f).toInt().coerceIn(dp(268), dp(324))
+        val targetWidth = cardWidth + dp(28) // Extra 14dp on each side so soft neon bloom never clips
 
         @Suppress("DEPRECATION")
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -312,12 +311,11 @@ class FloatingBubbleService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        // Do NOT set FLAG_BLUR_BEHIND on TYPE_APPLICATION_OVERLAY: OEM compositors (e.g. One UI)
+        // draw a dark rectangular box extending outside rounded corners while leaving wallpaper text sharp.
+        val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        if (supportsBlur) {
-            flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        }
 
         val params = WindowManager.LayoutParams(
             targetWidth,
@@ -328,11 +326,8 @@ class FloatingBubbleService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = ((screen.first - targetWidth) / 2).coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
-            y = (screen.second * if (isPostRecord) 0.27f else 0.19f).toInt().coerceAtLeast(0)
+            y = (screen.second * if (isPostRecord) 0.25f else 0.18f).toInt().coerceAtLeast(0)
             dimAmount = 0f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsBlur) {
-                blurBehindRadius = dp(32)
-            }
         }
         popupParams = params
 
@@ -345,6 +340,8 @@ class FloatingBubbleService : Service() {
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setPadding(0, 0, 0, 0)
+            clipChildren = false
+            clipToPadding = false
             setContent {
                 MyApplicationTheme {
                     val settings by appContainer().settingsRepository.settings.collectAsState(
@@ -483,6 +480,8 @@ class FloatingBubbleService : Service() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
+            clipChildren = false
+            clipToPadding = false
             addView(
                 composeView,
                 FrameLayout.LayoutParams(
@@ -891,7 +890,8 @@ class FloatingBubbleService : Service() {
         popupParams?.let { params ->
             val wrapper = popupWrapperView
             if (isPopupAttached && wrapper != null) {
-                val targetWidth = ((screen.first - dp(24)) * 0.85f).toInt().coerceIn(dp(258), dp(330))
+                val cardWidth = ((screen.first - dp(36)) * 0.85f).toInt().coerceIn(dp(268), dp(324))
+                val targetWidth = cardWidth + dp(28)
                 params.width = targetWidth
                 params.x = params.x.coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
                 val h = wrapper.height.takeIf { it > 0 } ?: dp(260)
