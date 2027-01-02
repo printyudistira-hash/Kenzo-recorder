@@ -731,7 +731,7 @@ private fun RekamLayarRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 30.dp),
             contentAlignment = Alignment.Center
         ) {
             PostRecordGlassPopup(

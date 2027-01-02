@@ -181,14 +181,14 @@ fun PostRecordGlassPopup(
         modifier = modifier
     ) {
         FrostedGlassCard(
-            cornerRadius = 28.dp,
+            cornerRadius = 24.dp,
             osBlurActive = osBlurActive,
             useTranslucentGlass = useTranslucentGlass,
             isPopup2Style = true,
             accentGlowCenter = Offset(0.50f, 0.22f),
             accentGlowAlpha = 0.26f,
             modifier = Modifier
-                .widthIn(min = 296.dp, max = 384.dp)
+                .widthIn(min = 252.dp, max = 326.dp)
                 .fillMaxWidth()
                 .testTag("glass_popup_post_record")
         ) {
@@ -196,8 +196,8 @@ fun PostRecordGlassPopup(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(48.dp)
+                    .padding(4.dp)
+                    .size(41.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -211,7 +211,7 @@ fun PostRecordGlassPopup(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(29.dp)
                         .clip(CircleShape)
                         .background(Color(0x4D344C60))
                         .border(1.dp, Color(0x52FFFFFF), CircleShape),
@@ -221,7 +221,7 @@ fun PostRecordGlassPopup(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.cd_popup_close),
                         tint = TungstenWhite,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -229,13 +229,13 @@ fun PostRecordGlassPopup(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 18.dp),
+                    .padding(start = 15.dp, end = 15.dp, top = 24.dp, bottom = 15.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Animated glowing cyan checkmark circle with halo bloom (Reference 2)
                 Box(
-                    modifier = Modifier.size((84f * ringScale.value).dp),
+                    modifier = Modifier.size((71f * ringScale.value).dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -285,7 +285,7 @@ fun PostRecordGlassPopup(
                     Text(
                         text = stringResource(R.string.popup2_title),
                         color = TungstenWhite,
-                        fontSize = 25.sp,
+                        fontSize = 21.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val subtitle = if (recording.exportedToGallery || recording.storageLabel.contains("Internal", ignoreCase = true)) {
@@ -296,7 +296,7 @@ fun PostRecordGlassPopup(
                     Text(
                         text = subtitle,
                         color = Color(0xFFB4C6D6),
-                        fontSize = 15.sp
+                        fontSize = 12.5.sp
                     )
                 }
 
@@ -304,7 +304,7 @@ fun PostRecordGlassPopup(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(15.dp))
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
@@ -313,21 +313,21 @@ fun PostRecordGlassPopup(
                                 )
                             )
                         )
-                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(15.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onPlay()
                         }
-                        .padding(10.dp)
+                        .padding(8.dp)
                         .testTag("popup2_video_card"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(108.dp)
+                            .width(92.dp)
                             .aspectRatio(16f / 10f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0A0D12)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -344,12 +344,12 @@ fun PostRecordGlassPopup(
                                 imageVector = Icons.Filled.Videocam,
                                 contentDescription = null,
                                 tint = ElectricCyan,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(29.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.62f)),
                             contentAlignment = Alignment.Center
@@ -358,14 +358,14 @@ fun PostRecordGlassPopup(
                                 imageVector = Icons.Filled.PlayArrow,
                                 contentDescription = stringResource(R.string.action_play),
                                 tint = TungstenWhite,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = if (recording.displayName.endsWith(".mp4", true)) {
@@ -374,41 +374,44 @@ fun PostRecordGlassPopup(
                                 "${recording.displayName}.mp4"
                             },
                             color = TungstenWhite,
-                            fontSize = 14.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Schedule,
                                 contentDescription = null,
                                 tint = Color(0xFFC2D2E2),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = Formatters.formatTimecodeFull(recording.durationMs),
                                 color = Color(0xFFC2D2E2),
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp
                             )
                             Text(
                                 text = "|",
                                 color = Color(0x80C2D2E2),
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp
                             )
                             Icon(
                                 imageVector = Icons.Filled.Description,
                                 contentDescription = null,
                                 tint = Color(0xFFC2D2E2),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = Formatters.formatFileSize(recording.fileSizeBytes),
                                 color = Color(0xFFC2D2E2),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
                                 maxLines = 1
                             )
                         }
@@ -418,7 +421,7 @@ fun PostRecordGlassPopup(
                 // 3 Bottom Action Buttons: Edit, Bagikan, Buka Galeri (brightest glowing electric cyan)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GlassPopupActionButton(
                         icon = Icons.Filled.Edit,
@@ -468,7 +471,7 @@ private fun GlassPopupActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(19.dp)
     val bgBrush = if (highlighted) {
         Brush.verticalGradient(
             colors = listOf(
@@ -488,7 +491,7 @@ private fun GlassPopupActionButton(
 
     Box(
         modifier = modifier
-            .height(68.dp)
+            .height(58.dp)
             .then(
                 if (highlighted) {
                     Modifier.drawBehind {
@@ -496,8 +499,8 @@ private fun GlassPopupActionButton(
                             color = ElectricCyanGlow.copy(alpha = 0.42f),
                             topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
                             size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                            cornerRadius = CornerRadius(24.dp.toPx()),
-                            style = Stroke(width = 7.dp.toPx())
+                            cornerRadius = CornerRadius(21.dp.toPx()),
+                            style = Stroke(width = 6.dp.toPx())
                         )
                     }
                 } else Modifier
@@ -505,29 +508,30 @@ private fun GlassPopupActionButton(
             .clip(shape)
             .background(bgBrush)
             .border(
-                width = if (highlighted) 2.dp else 1.dp,
+                width = if (highlighted) 1.7.dp else 0.9.dp,
                 color = if (highlighted) Color(0xFFB5FDFF) else Color(0x4DFFFFFF),
                 shape = shape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(horizontal = 5.dp, vertical = 6.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = TungstenWhite,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(19.dp)
             )
             Text(
                 text = label,
                 color = TungstenWhite,
                 style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -301,7 +301,7 @@ class FloatingBubbleService : Service() {
 
     private fun attachGlassPopupWindow(isPostRecord: Boolean) {
         val screen = getUsableScreenSize()
-        val targetWidth = (screen.first - dp(24)).coerceIn(dp(304), dp(388))
+        val targetWidth = ((screen.first - dp(24)) * 0.85f).toInt().coerceIn(dp(258), dp(330))
         val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
 
@@ -328,7 +328,7 @@ class FloatingBubbleService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = ((screen.first - targetWidth) / 2).coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
-            y = (screen.second * if (isPostRecord) 0.24f else 0.16f).toInt().coerceAtLeast(0)
+            y = (screen.second * if (isPostRecord) 0.27f else 0.19f).toInt().coerceAtLeast(0)
             dimAmount = 0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsBlur) {
                 blurBehindRadius = dp(32)
@@ -344,7 +344,7 @@ class FloatingBubbleService : Service() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(0, 0, 0, 0)
             setContent {
                 MyApplicationTheme {
                     val settings by appContainer().settingsRepository.settings.collectAsState(
@@ -891,7 +891,7 @@ class FloatingBubbleService : Service() {
         popupParams?.let { params ->
             val wrapper = popupWrapperView
             if (isPopupAttached && wrapper != null) {
-                val targetWidth = (screen.first - dp(24)).coerceIn(dp(304), dp(388))
+                val targetWidth = ((screen.first - dp(24)) * 0.85f).toInt().coerceIn(dp(258), dp(330))
                 params.width = targetWidth
                 params.x = params.x.coerceIn(0, (screen.first - targetWidth).coerceAtLeast(0))
                 val h = wrapper.height.takeIf { it > 0 } ?: dp(260)

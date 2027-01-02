@@ -142,33 +142,33 @@ fun PreRecordGlassPopup(
         modifier = modifier
     ) {
         FrostedGlassCard(
-            cornerRadius = 28.dp,
+            cornerRadius = 24.dp,
             osBlurActive = osBlurActive,
             useTranslucentGlass = useTranslucentGlass,
             isPopup2Style = false,
             accentGlowCenter = Offset(0.20f, 0.04f),
             accentGlowAlpha = 0.22f,
             modifier = Modifier
-                .widthIn(min = 296.dp, max = 376.dp)
+                .widthIn(min = 252.dp, max = 320.dp)
                 .fillMaxWidth()
                 .testTag("glass_popup_pre_record")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(start = 13.dp, end = 13.dp, top = 10.dp, bottom = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 // Top Handle + Header Row
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(4.dp)
+                            .width(34.dp)
+                            .height(3.5.dp)
                             .clip(CircleShape)
                             .background(Color(0xB89AD4E4))
                     )
@@ -180,12 +180,12 @@ fun PreRecordGlassPopup(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(Color(0x660D3847))
                                     .border(1.dp, Color(0x6600E5FF), CircleShape),
@@ -195,20 +195,20 @@ fun PreRecordGlassPopup(
                                     imageVector = Icons.Filled.Videocam,
                                     contentDescription = null,
                                     tint = Color(0xFF1DF2FF),
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             Text(
                                 text = stringResource(R.string.popup1_title),
                                 color = TungstenWhite,
-                                fontSize = 18.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                             GlassHeaderIconButton(
                                 icon = Icons.Filled.Remove,
                                 contentDescription = stringResource(R.string.cd_popup_minimize),
@@ -243,13 +243,14 @@ fun PreRecordGlassPopup(
                 // 3 Horizontal Recording Mode Cards matching Reference 1
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     RecordingModeCard(
                         label = stringResource(R.string.mode_screen_and_cam),
                         icon = Icons.Filled.Smartphone,
                         badgeIcon = Icons.Filled.PhotoCamera,
                         selected = settings.recordingMode == RecordingMode.SCREEN_AND_CAM,
+                        compact = true,
                         testTag = "popup1_mode_screen_cam",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -261,6 +262,7 @@ fun PreRecordGlassPopup(
                         label = stringResource(R.string.mode_screen_only),
                         icon = Icons.Filled.Smartphone,
                         selected = settings.recordingMode == RecordingMode.SCREEN_ONLY,
+                        compact = true,
                         testTag = "popup1_mode_screen_only",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -272,6 +274,7 @@ fun PreRecordGlassPopup(
                         label = stringResource(R.string.mode_cam_only),
                         icon = Icons.Filled.PhotoCamera,
                         selected = settings.recordingMode == RecordingMode.CAMERA_ONLY,
+                        compact = true,
                         testTag = "popup1_mode_cam_only",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -374,7 +377,7 @@ fun PreRecordGlassPopup(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(40.dp)
+                                        .height(34.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (isSel) Color(0x4400D5E8) else Color.Transparent)
                                         .clickable {
@@ -409,6 +412,7 @@ fun PreRecordGlassPopup(
                 // Compact Orientation Mode Selector (Auto / Potret / Landscape)
                 OrientationModeSelector(
                     selected = settings.orientation,
+                    compact = true,
                     onSelect = onSelectOrientation,
                     testTagPrefix = "popup1_orientation"
                 )
@@ -417,13 +421,14 @@ fun PreRecordGlassPopup(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GlassMicCircleButton(
                         micOn = micEnabled,
                         highlight = true,
+                        size = 37.dp,
                         testTag = "popup1_mic_toggle_left",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -436,12 +441,13 @@ fun PreRecordGlassPopup(
                         active = micEnabled,
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(32.dp)
                     )
 
                     GlassMicCircleButton(
                         micOn = micEnabled,
                         highlight = false,
+                        size = 37.dp,
                         testTag = "popup1_mic_toggle_right",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -454,14 +460,14 @@ fun PreRecordGlassPopup(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(46.dp)
                         .drawBehind {
                             drawRoundRect(
                                 color = ElectricCyan.copy(alpha = 0.25f),
                                 topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
                                 size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
                                 cornerRadius = CornerRadius(size.height / 2f + 2.dp.toPx()),
-                                style = Stroke(width = 6.dp.toPx())
+                                style = Stroke(width = 5.dp.toPx())
                             )
                         }
                         .clip(CircleShape)
@@ -475,7 +481,7 @@ fun PreRecordGlassPopup(
                             )
                         )
                         .border(
-                            width = 1.8.dp,
+                            width = 1.6.dp,
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color(0xCC3CEBFF),
@@ -494,19 +500,19 @@ fun PreRecordGlassPopup(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(18.dp)
-                                .shadow(8.dp, CircleShape, spotColor = SignalCrimson)
+                                .size(15.dp)
+                                .shadow(6.dp, CircleShape, spotColor = SignalCrimson)
                                 .clip(CircleShape)
                                 .background(SignalCrimson)
                         )
                         Text(
                             text = stringResource(R.string.action_start_recording_en),
                             color = TungstenWhite,
-                            fontSize = 17.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -525,13 +531,13 @@ private fun GlassChoiceChip(
 ) {
     Box(
         modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(29.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(if (selected) Color(0x6600D5E8) else Color(0x2EFFFFFF))
             .border(
                 width = if (selected) 1.1.dp else 0.7.dp,
                 color = if (selected) ElectricCyanGlow else Color(0x33FFFFFF),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(9.dp)
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -540,6 +546,7 @@ private fun GlassChoiceChip(
             text = label,
             color = if (selected) TungstenWhite else Color(0xFFD0DCE8),
             style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1
         )
@@ -555,7 +562,7 @@ private fun GlassHeaderIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -567,7 +574,7 @@ private fun GlassHeaderIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(27.dp)
                 .clip(CircleShape)
                 .background(Color(0x4A3A4F62))
                 .border(0.9.dp, Color(0x4AFFFFFF), CircleShape),
@@ -577,7 +584,7 @@ private fun GlassHeaderIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = TungstenWhite,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(14.5.dp)
             )
         }
     }
@@ -591,9 +598,10 @@ fun RecordingModeCard(
     testTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badgeIcon: ImageVector? = null
+    badgeIcon: ImageVector? = null,
+    compact: Boolean = false
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(if (compact) 15.dp else 18.dp)
     val bgBrush = if (selected) {
         Brush.verticalGradient(
             colors = listOf(
@@ -613,7 +621,7 @@ fun RecordingModeCard(
 
     Box(
         modifier = modifier
-            .height(86.dp)
+            .height(if (compact) 73.dp else 86.dp)
             .then(
                 if (selected) {
                     Modifier.drawBehind {
@@ -621,8 +629,8 @@ fun RecordingModeCard(
                             color = ElectricCyanGlow.copy(alpha = 0.28f),
                             topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
                             size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                            cornerRadius = CornerRadius(19.dp.toPx()),
-                            style = Stroke(width = 6.dp.toPx())
+                            cornerRadius = CornerRadius((if (compact) 16.dp else 19.dp).toPx()),
+                            style = Stroke(width = (if (compact) 5.dp else 6.dp).toPx())
                         )
                     }
                 } else Modifier
@@ -630,31 +638,31 @@ fun RecordingModeCard(
             .clip(shape)
             .background(bgBrush)
             .border(
-                width = if (selected) 2.dp else 0.9.dp,
+                width = if (selected) (if (compact) 1.7.dp else 2.dp) else 0.9.dp,
                 color = if (selected) Color(0xFF5AF4FF) else Color(0x38FFFFFF),
                 shape = shape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp)
+            .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = if (compact) 8.dp else 10.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = if (selected) Color(0xFF3BF7FF) else Color(0xFF14EBFF),
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(if (compact) 25.dp else 30.dp)
                 )
                 if (badgeIcon != null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .size(15.dp)
+                            .size(if (compact) 13.dp else 15.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF0D4454))
                             .border(0.9.dp, Color(0xFF3BF7FF), CircleShape),
@@ -664,7 +672,7 @@ fun RecordingModeCard(
                             imageVector = badgeIcon,
                             contentDescription = null,
                             tint = Color(0xFF3BF7FF),
-                            modifier = Modifier.size(9.dp)
+                            modifier = Modifier.size(if (compact) 8.dp else 9.dp)
                         )
                     }
                 }
@@ -673,6 +681,7 @@ fun RecordingModeCard(
                 text = label,
                 color = TungstenWhite,
                 style = MaterialTheme.typography.labelSmall,
+                fontSize = if (compact) 9.5.sp else 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -692,7 +701,7 @@ private fun GlassDropdownPill(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(41.dp)
             .clip(CircleShape)
             .background(
                 Brush.verticalGradient(
@@ -708,21 +717,22 @@ private fun GlassDropdownPill(
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp)
+            .padding(horizontal = 13.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = Color(0xFF1CEBFF),
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(18.dp)
         )
         Text(
             text = text,
             color = TungstenWhite,
             style = MaterialTheme.typography.bodyMedium,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -732,7 +742,7 @@ private fun GlassDropdownPill(
             imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
             tint = TungstenWhite,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -774,7 +784,7 @@ fun GlassMicCircleButton(
                 highlight -> Color(0xFF1EF0FF)
                 else -> TungstenWhite
             },
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(size * 0.48f)
         )
     }
 }

@@ -106,7 +106,7 @@ class PostRecordPopupActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.25f))
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 28.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         PostRecordGlassPopup(

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.model.CaptureOrientation
 import com.example.ui.theme.ElectricCyan
@@ -342,6 +343,7 @@ fun FrostedGlassCard(
 fun OrientationModeSelector(
     selected: CaptureOrientation,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onSelect: (CaptureOrientation) -> Unit,
     testTagPrefix: String = "popup1_orientation",
     modifier: Modifier = Modifier
@@ -353,8 +355,8 @@ fun OrientationModeSelector(
             .clip(RoundedCornerShape(50))
             .background(Color(0x474E6478))
             .border(0.9.dp, Color(0x36FFFFFF), RoundedCornerShape(50))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(if (compact) 2.5.dp else 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OrientationPillItem(
@@ -362,6 +364,7 @@ fun OrientationModeSelector(
             icon = Icons.Filled.ScreenRotation,
             selected = selected == CaptureOrientation.AUTO,
             enabled = enabled,
+            compact = compact,
             testTag = "${testTagPrefix}_auto",
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -374,6 +377,7 @@ fun OrientationModeSelector(
             icon = Icons.Filled.StayCurrentPortrait,
             selected = selected == CaptureOrientation.PORTRAIT,
             enabled = enabled,
+            compact = compact,
             testTag = "${testTagPrefix}_portrait",
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -386,6 +390,7 @@ fun OrientationModeSelector(
             icon = Icons.Filled.StayCurrentLandscape,
             selected = selected == CaptureOrientation.LANDSCAPE,
             enabled = enabled,
+            compact = compact,
             testTag = "${testTagPrefix}_landscape",
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -402,6 +407,7 @@ private fun OrientationPillItem(
     icon: ImageVector,
     selected: Boolean,
     enabled: Boolean,
+    compact: Boolean,
     testTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -409,7 +415,7 @@ private fun OrientationPillItem(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(if (compact) 32.dp else 38.dp)
             .clip(shape)
             .background(
                 if (selected) {
@@ -424,26 +430,27 @@ private fun OrientationPillItem(
                 }
             )
             .border(
-                width = if (selected) 1.3.dp else 0.dp,
+                width = if (selected) 1.2.dp else 0.dp,
                 color = if (selected) ElectricCyanGlow else Color.Transparent,
                 shape = shape
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = if (compact) 4.dp else 6.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp, Alignment.CenterHorizontally)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = if (selected) Color(0xFF7AFBFF) else SteelMuted,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(if (compact) 13.dp else 15.dp)
         )
         Text(
             text = label,
             color = if (selected) TungstenWhite else Color(0xFFD6E2EE),
             style = MaterialTheme.typography.labelSmall,
+            fontSize = if (compact) 9.5.sp else 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
